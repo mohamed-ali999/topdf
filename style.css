@@ -190,3 +190,10 @@ select:focus,input[type=text]:focus{border-color:var(--accent);outline:none}
   .logotype .lt-1{font-size:.95rem}
   .logotype .lt-2{font-size:.5rem;letter-spacing:.16em}
 }
+
+@media (max-width:560px){
+  .site-head{flex-wrap:wrap;row-gap:.55rem}
+  .site-head nav{order:3;width:100%;justify-content:space-between;gap:.35rem;font-size:.78rem;overflow-x:auto;scrollbar-width:none}
+  .site-head nav::-webkit-scrollbar{display:none}
+  .site-head nav a{padding:.15rem 0}
+}
