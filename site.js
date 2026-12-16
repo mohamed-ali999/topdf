@@ -127,7 +127,7 @@
 
   function jpgToPdf(items) {
     return pdfLib().then(function (PDFLib) {
-      var doc = PDFLib.PDFDocument.create();
+      return PDFLib.PDFDocument.create().then(function (doc) {
       return items.reduce(function (p, f) {
         return p.then(function () {
           return readBytes(f).then(function (bytes) {
@@ -140,6 +140,7 @@
         });
       }, Promise.resolve()).then(function () { return doc.save(); }).then(function (out) {
         return [{ blob: new Blob([out], { type: "application/pdf" }), name: baseName(items[0].name) + (items.length > 1 ? "-صور" : "") + ".pdf" }];
+      });
       });
     });
   }
