@@ -361,6 +361,17 @@
     });
   }
 
+  function convertPdfToOffice(file, kind) {
+    return loadScript("./office-write.js?v=2").then(function () {
+      if (!window.OfficeWrite) throw new Error("conv_failed");
+      return kind === "docx" ? window.OfficeWrite.toDocx(file) : window.OfficeWrite.toXlsx(file);
+    }).catch(function (e) {
+      var code = (e && e.message) || "conv_failed";
+      if (code === "empty_file" || code === "bad_file") throw new Error(code);
+      throw new Error("conv_failed");
+    });
+  }
+
   function convertOnServer(file) {
     var cfg = SERVER[slug];
     var fd = new FormData();
@@ -402,6 +413,8 @@
       if (mode === "server") {
         var nm = (files[0].name || "").toLowerCase();
         if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") job = convertOfficeLocal(files[0]);
+        else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
+        else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
         else job = convertOnServer(files[0]);
       }
       else if (slug === "jpg-to-pdf") job = jpgToPdf(files);
