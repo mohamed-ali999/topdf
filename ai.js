@@ -688,7 +688,10 @@
       var shown = false;
       j.quiz.questions.forEach(function (q, i) {
         var card = document.createElement("div"); card.className = "quiz-card";
-        if (q.sec) { var sc = document.createElement("span"); sc.className = "quiz-sec"; sc.textContent = q.sec; card.appendChild(sc); }
+        if (q.sec) {
+          var secTxt = String(q.sec).replace(/\*\*/g, "").replace(/^[#\s*]+|[#\s*]+$/g, "").trim();
+          if (secTxt) { var sc = document.createElement("span"); sc.className = "quiz-sec"; sc.textContent = secTxt; card.appendChild(sc); }
+        }
         var qt = document.createElement("p"); qt.className = "quiz-q";
         qt.innerHTML = "<span class='quiz-n'>" + (i + 1) + "</span> " + inline(esc(q.q));
         var ab = document.createElement("button"); ab.type = "button"; ab.className = "quiz-reveal"; ab.textContent = "اعرض الإجابة";
