@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ملخص من ToPdf</title>
+<title>ملخص من Top pdf</title>
 <style>
   @page { size: A4; margin: 18mm 16mm; }
   * { box-sizing: border-box; }
@@ -38,12 +38,12 @@
 <body>
 <div class="no-print">لو نافذة الطباعة مفتحتش لوحدها، اضغط «طباعة» واختار «حفظ كـ PDF».</div>
 <div class="doc-head">
-  <h1 id="docTitle">ملخص من ToPdf</h1>
+  <h1 id="docTitle">ملخص من Top pdf</h1>
   <div class="sub" id="docSub"></div>
-  <div class="brand">ToPdf — أدوات ملفات بالعربي</div>
+  <div class="brand">Top pdf — أدوات ملفات بالعربي</div>
 </div>
 <div class="doc-body" id="docBody"></div>
-<div class="doc-foot">اتعمل بواسطة استوديو الملفات في ToPdf — mohamed-ali999.github.io/topdf — راجع المحتوى الأصلي في أي معلومة مهمة.</div>
+<div class="doc-foot">اتعمل بواسطة استوديو الملفات في Top pdf — mohamed-ali999.github.io/topdf — راجع المحتوى الأصلي في أي معلومة مهمة.</div>
 <script>
 (function () {
   var raw = null;
@@ -52,8 +52,8 @@
     document.getElementById("docBody").innerHTML = "<p>مفيش محتوى للطباعة. ارجع للصفحة واعمل ملخص الأول.</p>";
     return;
   }
-  document.title = raw.title || "ملخص من ToPdf";
-  document.getElementById("docTitle").textContent = raw.title || "ملخص من ToPdf";
+  document.title = raw.title || "ملخص من Top pdf";
+  document.getElementById("docTitle").textContent = raw.title || "ملخص من Top pdf";
   document.getElementById("docSub").textContent = raw.sub || "";
   document.getElementById("docBody").innerHTML = raw.html || "";
   if (location.hash !== "#noprint") {
