@@ -60,7 +60,7 @@
       li.appendChild(cb);
 
       var ic = document.createElement("span"); ic.className = "src-ic";
-      ic.textContent = s.kind === "pdf" ? "PDF" : "صورة";
+      ic.textContent = ({ pdf: "PDF", image: "صورة", docx: "DOCX", xlsx: "XLSX", pptx: "PPTX", text: "TXT" })[s.kind] || "ملف";
       li.appendChild(ic);
 
       var body = document.createElement("span"); body.className = "src-body";
@@ -97,17 +97,31 @@
   var _renderSources = renderSources;
   renderSources = function () { _renderSources(); updatePlan(); };
 
+  var TEXT_EXT = [".txt", ".csv", ".md", ".json", ".tsv"];
+  var LEGACY = { ".doc": "Word قديم", ".xls": "Excel قديم", ".ppt": "PowerPoint قديم" };
+
   function addSource(file) {
     var ext = extOf(file.name);
     var isPdf = ext === ".pdf";
-    var isImg = ext === ".jpg" || ext === ".jpeg" || ext === ".png";
-    if (!isPdf && !isImg) { say("الملف «" + file.name + "» مش PDF ولا صورة JPG/PNG.", "err"); return Promise.resolve(); }
+    var isImg = ext === ".jpg" || ext === ".jpeg" || ext === ".png" || ext === ".webp";
+    var isDocx = ext === ".docx", isXlsx = ext === ".xlsx", isPptx = ext === ".pptx";
+    var isText = TEXT_EXT.indexOf(ext) >= 0;
+    if (!isPdf && !isImg && !isDocx && !isXlsx && !isPptx && !isText) {
+      if (LEGACY[ext]) {
+        say("ملف " + LEGACY[ext] + " («" + file.name + "») مش مدعوم. احفظه بصيغة " +
+            (ext === ".doc" ? ".docx" : ext === ".xls" ? ".xlsx" : ".pptx") + " وجرّبه تاني.", "err");
+      } else {
+        say("نوع الملف «" + file.name + "» مش مدعوم. المدعوم: PDF، صور JPG/PNG، Word (.docx)، Excel (.xlsx)، PowerPoint (.pptx)، وملفات نصية (.txt أو .csv أو .md).", "err");
+      }
+      return Promise.resolve();
+    }
     if (file.size > MAX_ONE) { say("الملف «" + file.name + "» أكبر من 25 ميجا.", "err"); return Promise.resolve(); }
 
-    var src = { id: "s" + (++seq), name: file.name, kind: isPdf ? "pdf" : "image", size: file.size, text: "", enabled: true, state: "busy", note: "بقرا…", meta: "" };
+    var kind = isPdf ? "pdf" : isImg ? "image" : isDocx ? "docx" : isXlsx ? "xlsx" : isPptx ? "pptx" : "text";
+    var src = { id: "s" + (++seq), name: file.name, kind: kind, size: file.size, text: "", enabled: true, state: "busy", note: "بقرا…", meta: "" };
     sources.push(src);
     renderSources();
-    var job = isPdf ? readPdfSource(file, src) : readImageSource(file, src);
+    var job = isPdf ? readPdfSource(file, src) : isImg ? readImageSource(file, src) : readOfficeSource(file, src);
     return job.then(function () {
       if (src.state !== "error") { src.state = "ready"; src.enabled = true; }
       renderSources();
@@ -161,6 +175,116 @@
           });
         });
       });
+    });
+  }
+
+  var zipP = null;
+  function zipLib() {
+    if (!zipP) zipP = import("./jszip.min.js").then(function (m) {
+      var cands = [window.JSZip, m && m.default, m, m && m.default && m.default.default];
+      for (var i = 0; i < cands.length; i++) {
+        if (cands[i] && typeof cands[i].loadAsync === "function") return cands[i];
+      }
+      throw new Error("jszip");
+    });
+    return zipP;
+  }
+  function readTextFile(file) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { res(String(r.result || "")); };
+      r.onerror = function () { rej(new Error("read")); };
+      r.readAsText(file);
+    });
+  }
+  function unxml(s) {
+    return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  }
+  function xmlText(xml) {
+    var s = String(xml);
+    s = s.replace(/<w:tab\/>/g, "\t");
+    s = s.replace(/<w:br[^>]*\/>/g, "\n");
+    s = s.replace(/<\/w:p>/g, "\n");
+    s = s.replace(/<\/a:p>/g, "\n");
+    s = s.replace(/<[^>]+>/g, "");
+    s = unxml(s);
+    return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function readDocx(file) {
+    return zipLib().then(function (JSZip) { return JSZip.loadAsync(file); }).then(function (zip) {
+      var f = zip.file("word/document.xml");
+      if (!f) throw new Error("docx");
+      return f.async("string");
+    }).then(xmlText);
+  }
+  function readPptx(file) {
+    return zipLib().then(function (JSZip) { return JSZip.loadAsync(file); }).then(function (zip) {
+      var names = Object.keys(zip.files).filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); });
+      names.sort(function (a, b) { return parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10); });
+      var chain = Promise.resolve(), out = [];
+      names.forEach(function (n) {
+        chain = chain.then(function () { return zip.file(n).async("string"); }).then(function (xml) {
+          var t = xmlText(xml);
+          if (t) out.push(t);
+        });
+      });
+      return chain.then(function () { return out.join("\n\n"); });
+    });
+  }
+  function readXlsx(file) {
+    return zipLib().then(function (JSZip) { return JSZip.loadAsync(file); }).then(function (zip) {
+      var shared = [];
+      var sst = zip.file("xl/sharedStrings.xml");
+      var chain = sst ? sst.async("string").then(function (xml) {
+        var items = xml.match(/<si>[\s\S]*?<\/si>/g) || [];
+        items.forEach(function (si) {
+          var ts = si.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+          shared.push(unxml(ts.map(function (t) { return t.replace(/<[^>]+>/g, ""); }).join("")));
+        });
+      }) : Promise.resolve();
+      return chain.then(function () {
+        var sheets = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(n); });
+        sheets.sort(function (a, b) { return parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10); });
+        var c2 = Promise.resolve(), out = [];
+        sheets.forEach(function (n, i) {
+          c2 = c2.then(function () { return zip.file(n).async("string"); }).then(function (xml) {
+            var rows = xml.match(/<row[\s\S]*?<\/row>/g) || [];
+            var lines = [];
+            rows.forEach(function (row) {
+              var cells = row.match(/<c[^>]*>[\s\S]*?<\/c>/g) || [];
+              var vals = [];
+              cells.forEach(function (c) {
+                var v = c.match(/<v>([\s\S]*?)<\/v>/);
+                if (/t="s"/.test(c) && v) { vals.push(shared[parseInt(v[1], 10)] || ""); return; }
+                var is = c.match(/<is>[\s\S]*?<\/is>/);
+                if (is) {
+                  var ts = is[0].match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+                  vals.push(unxml(ts.map(function (t) { return t.replace(/<[^>]+>/g, ""); }).join("")));
+                  return;
+                }
+                if (v) vals.push(unxml(v[1]));
+              });
+              var line = vals.join(" | ").trim();
+              if (line) lines.push(line);
+            });
+            if (lines.length) out.push((sheets.length > 1 ? "ورقة " + (i + 1) + "\n" : "") + lines.join("\n"));
+          });
+        });
+        return c2.then(function () { return out.join("\n\n"); });
+      });
+    });
+  }
+  function readOfficeSource(file, src) {
+    var label = { docx: "Word", xlsx: "Excel", pptx: "PowerPoint", text: "ملف نصي" }[src.kind] || "ملف";
+    var job = src.kind === "docx" ? readDocx(file) : src.kind === "xlsx" ? readXlsx(file) : src.kind === "pptx" ? readPptx(file) : readTextFile(file);
+    return job.then(function (text) {
+      text = normalizeArabicText(text);
+      if (!text || text.replace(/\s/g, "").length < 20) {
+        src.state = "error"; src.note = "مفيش نص مقروء في الملف";
+        return;
+      }
+      src.text = text;
+      src.meta = label + " — " + text.length.toLocaleString("ar-EG") + " حرف";
     });
   }
 

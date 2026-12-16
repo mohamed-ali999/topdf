@@ -2,7 +2,7 @@
   color-scheme: light;
   --accent:#c2181b; --accent-dark:#96100f; --accent-soft:#fbeceb;
   --ink:#141416; --muted:#65636a; --line:#e6e1e0; --bg:#fbfafa; --card:#ffffff;
-  --ok:#1f7a4d; --err:#b02a26; --radius:8px;
+  --ok:#141416; --err:#b02a26; --radius:8px;
   --sp:16px;
 }
 *{box-sizing:border-box}
