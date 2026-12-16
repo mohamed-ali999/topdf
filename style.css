@@ -23,9 +23,8 @@ p{margin:0 0 .7rem}
 .brand{display:flex;align-items:center;gap:.5rem;color:var(--ink);text-decoration:none}
 .brand:hover{text-decoration:none}
 .brand .mark{width:26px;height:26px;color:var(--accent);flex:0 0 auto}
-.logotype{display:flex;flex-direction:column;line-height:1}
-.logotype .lt-1{font-size:1rem;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
-.logotype .lt-2{font-size:.55rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--accent);margin-top:.18rem}
+.wordmark{display:inline-flex;align-items:center;font-size:1.08rem;font-weight:800;letter-spacing:-.01em;color:var(--ink);line-height:1;unicode-bidi:isolate}
+.wordmark .wm-heart{width:.82em;height:.74em;color:#e0364f;margin:0 .045em 0 .02em;flex:0 0 auto;transform:translateY(.03em)}
 .site-head nav{display:flex;gap:.85rem;font-size:.82rem;white-space:nowrap}
 .site-head nav a{color:var(--muted)}
 .site-head nav a:hover{color:var(--ink);text-decoration:none}
@@ -227,8 +226,7 @@ select:focus,input[type=text]:focus{border-color:var(--accent);outline:none}
   .site-head{padding:.55rem .7rem;gap:.5rem}
   .site-head nav{gap:.6rem;font-size:.74rem}
   .brand .mark{width:22px;height:22px}
-  .logotype .lt-1{font-size:.95rem}
-  .logotype .lt-2{font-size:.5rem;letter-spacing:.16em}
+  .wordmark{font-size:1rem}
 }
 
 @media (max-width:560px){

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>ملخص من pdf convertco</title>
+<title>ملخص من pEdf</title>
 <style>
   @page { size: A4; margin: 18mm 16mm; }
   * { box-sizing: border-box; }
@@ -39,12 +39,12 @@
 <body>
 <div class="no-print">لو نافذة الطباعة مفتحتش لوحدها، اضغط «طباعة» واختار «حفظ كـ PDF».</div>
 <div class="doc-head">
-  <h1 id="docTitle">ملخص من pdf convertco</h1>
+  <h1 id="docTitle">ملخص من pEdf</h1>
   <div class="sub" id="docSub"></div>
-  <div class="brand">pdf convertco — أدوات ملفات بالعربي</div>
+  <div class="brand">pEdf — أدوات ملفات بالعربي</div>
 </div>
 <div class="doc-body" id="docBody"></div>
-<div class="doc-foot">اتعمل بواسطة استوديو الملفات في pdf convertco — mohamed-ali999.github.io/topdf — راجع المحتوى الأصلي في أي معلومة مهمة.</div>
+<div class="doc-foot">اتعمل بواسطة استوديو الملفات في pEdf — mohamed-ali999.github.io/topdf — راجع المحتوى الأصلي في أي معلومة مهمة.</div>
 <script>
 (function () {
   var raw = null;
@@ -53,8 +53,8 @@
     document.getElementById("docBody").innerHTML = "<p>مفيش محتوى للطباعة. ارجع للصفحة واعمل ملخص الأول.</p>";
     return;
   }
-  document.title = raw.title || "ملخص من pdf convertco";
-  document.getElementById("docTitle").textContent = raw.title || "ملخص من pdf convertco";
+  document.title = raw.title || "ملخص من pEdf";
+  document.getElementById("docTitle").textContent = raw.title || "ملخص من pEdf";
   document.getElementById("docSub").textContent = raw.sub || "";
   document.getElementById("docBody").innerHTML = raw.html || "";
   if (location.hash !== "#noprint") {
