@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var WORKER = "https://pdf-tools.max62076207.workers.dev";
+  var WORKER = "https://topdf.max62076207.workers.dev";
   var MAX_LOCAL = 100 * 1024 * 1024, MAX_ONE = 25 * 1024 * 1024;
 
   var SERVER = {
