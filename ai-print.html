@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ملخص من ToPdf</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 20px 40px;
+    font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 12.5pt; line-height: 1.85; color: #111827; background: #fff;
+    direction: rtl; text-align: right;
+  }
+  .doc-head { border-bottom: 2px solid #2563eb; padding-bottom: 10px; margin-bottom: 18px; }
+  .doc-head h1 { font-size: 17pt; margin: 0 0 4px; line-height: 1.4; color: #111827; }
+  .doc-head .sub { font-size: 9.5pt; color: #5b6472; }
+  .doc-head .brand { font-size: 9pt; color: #2563eb; font-weight: 700; }
+  .doc-body h1, .doc-body h2, .doc-body h3, .doc-body h4 {
+    font-size: 13pt; margin: 16px 0 6px; line-height: 1.4; color: #1d4ed8;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .doc-body p { margin: 0 0 8px; }
+  .doc-body ul, .doc-body ol { margin: 4px 0 10px; padding-inline-start: 20px; }
+  .doc-body li { margin-bottom: 5px; break-inside: avoid; page-break-inside: avoid; }
+  .doc-body strong { font-weight: 700; }
+  .doc-body hr { border: 0; border-top: 1px solid #e5e7eb; margin: 14px 0; }
+  .doc-body .qa { margin: 0 0 10px; break-inside: avoid; page-break-inside: avoid; }
+  .doc-body .qa .q { font-weight: 700; }
+  .doc-body .qa .a { color: #374151; }
+  .doc-body .qa .a::before { content: "الإجابة: "; color: #2563eb; font-weight: 700; }
+  .doc-foot { margin-top: 22px; border-top: 1px solid #e5e7eb; padding-top: 8px; font-size: 8.5pt; color: #6b7280; }
+  .no-print { margin-bottom: 18px; padding: 10px 12px; border: 1px solid #c7d2fe; background: #eff4ff; border-radius: 10px; font-size: 11pt; color: #1d4ed8; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="no-print">لو نافذة الطباعة مفتحتش لوحدها، اضغط «طباعة» واختار «حفظ كـ PDF».</div>
+<div class="doc-head">
+  <h1 id="docTitle">ملخص من ToPdf</h1>
+  <div class="sub" id="docSub"></div>
+  <div class="brand">ToPdf — أدوات ملفات بالعربي</div>
+</div>
+<div class="doc-body" id="docBody"></div>
+<div class="doc-foot">اتعمل بواسطة استوديو الملفات في ToPdf — mohamed-ali999.github.io/topdf — راجع المحتوى الأصلي في أي معلومة مهمة.</div>
+<script>
+(function () {
+  var raw = null;
+  try { raw = JSON.parse(sessionStorage.getItem("topdf_print") || "null"); } catch (e) {}
+  if (!raw) {
+    document.getElementById("docBody").innerHTML = "<p>مفيش محتوى للطباعة. ارجع للصفحة واعمل ملخص الأول.</p>";
+    return;
+  }
+  document.title = raw.title || "ملخص من ToPdf";
+  document.getElementById("docTitle").textContent = raw.title || "ملخص من ToPdf";
+  document.getElementById("docSub").textContent = raw.sub || "";
+  document.getElementById("docBody").innerHTML = raw.html || "";
+  if (location.hash !== "#noprint") {
+    setTimeout(function () { try { window.print(); } catch (e) {} }, 400);
+  }
+})();
+</script>
+</body>
+</html>

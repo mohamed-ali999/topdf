@@ -58,13 +58,17 @@
         <button class="ai-btn" id="btnCards" type="button"><span class="ai-ic">🃏</span><strong>بطاقات مذاكرة</strong><span class="ai-sub">10 بطاقات تقلبها</span></button>
         <button class="ai-btn" id="btnExplain" type="button"><span class="ai-ic">💡</span><strong>شرح</strong><span class="ai-sub">شرح مبسّط بمثال</span></button>
       </div>
-      <div class="opt level-row">
-        <label for="optLevel">مستوى الشرح</label>
-        <select id="optLevel">
-          <option value="beginner">مبتدئ — تبسيط شديد</option>
-          <option value="medium" selected>متوسط — طالب جامعي</option>
-          <option value="advanced">متقدم — تفاصيل أعمق</option>
+      <div class="opt-row">
+      <div class="opt">
+        <label for="optCount">عدد أسئلة الكويز</label>
+        <select id="optCount">
+          <option value="5">5 أسئلة</option>
+          <option value="8" selected>8 أسئلة</option>
+          <option value="10">10 أسئلة</option>
+          <option value="15">15 سؤال</option>
+          <option value="20">20 سؤال</option>
         </select>
+      </div>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
       <div class="result" id="result" hidden></div>

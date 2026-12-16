@@ -28,7 +28,7 @@
       srcEmpty = document.getElementById("srcEmpty"),
       statusEl = document.getElementById("status"),
       resultEl = document.getElementById("result"),
-      levelSel = document.getElementById("optLevel"),
+      countSel = document.getElementById("optCount"),
       btnSummary = document.getElementById("btnSummary"),
       btnQuiz = document.getElementById("btnQuiz"),
       btnCards = document.getElementById("btnCards"),
@@ -266,12 +266,15 @@
     if (busy) return;
     var built = buildText();
     if (!built) { say(ERRORS.no_source, "err"); return; }
-    var labels = { summary: "بكتب الملخص…", quiz: "بجهّز الكويز…", flashcards: "بجهّز بطاقات المذاكرة…", explain: "بكتب الشرح…" };
+    var nQ = parseInt((countSel && countSel.value) || "8", 10) || 8;
+    var labels = { summary: "بكتب الملخص…", quiz: "بجهّز " + nQ + " أسئلة…", flashcards: "بجهّز بطاقات المذاكرة…", explain: "بكتب الشرح…" };
+    var payload = { mode: mode, text: built.text };
+    if (mode === "quiz") payload.count = nQ;
     setBusy(true);
     resultEl.hidden = true; resultEl.innerHTML = "";
     say(labels[mode] + " (" + built.count + " مصدر)", "busy");
     var started = Date.now();
-    postJSON("/ai", { mode: mode, level: (levelSel && levelSel.value) || "medium", text: built.text })
+    postJSON("/ai", payload)
       .then(function (j) {
         say("خلص في " + Math.round((Date.now() - started) / 1000) + " ثانية.", "ok");
         showResult(j);
@@ -326,6 +329,47 @@
     return b;
   }
 
+  function pdfButton(kind, j) {
+    var b = document.createElement("button");
+    b.className = "ai-copy ai-pdf"; b.type = "button"; b.textContent = "نزّل PDF";
+    b.onclick = function () {
+      var html = "", title = "ملخص من ToPdf", sub = "";
+      var stamp = new Date().toLocaleDateString("ar-EG", { year: "numeric", month: "long", day: "numeric" });
+      var names = sources.filter(function (s) { return s.enabled && s.text; }).map(function (s) { return s.name; });
+      var srcLine = names.length ? "المصادر: " + names.join("، ") : "";
+      if (kind === "quiz" && j.quiz && j.quiz.questions) {
+        title = "كويز مراجعة (" + j.quiz.questions.length + " سؤال)";
+        html = j.quiz.questions.map(function (q, i) {
+          return '<div class="qa"><p class="q">' + (i + 1) + ". " + esc(q.q) + '</p><p class="a">' + esc(q.a || "—") + "</p></div>";
+        }).join("");
+      } else if (kind === "cards" && j.cards) {
+        title = "بطاقات مذاكرة (" + j.cards.length + " بطاقة)";
+        html = j.cards.map(function (c, i) {
+          return '<div class="qa"><p class="q">' + (i + 1) + ". " + esc(c.front) + '</p><p class="a">' + esc(c.back || "—") + "</p></div>";
+        }).join("");
+      } else {
+        title = kind === "explain" ? "شرح مبسّط" : "ملخص";
+        html = md(j.text || "");
+      }
+      sub = [srcLine, stamp].filter(Boolean).join(" — ");
+      try {
+        sessionStorage.setItem("topdf_print", JSON.stringify({ title: title, sub: sub, html: html }));
+      } catch (e) {}
+      var w = window.open("ai-print.html", "_blank");
+      if (!w) { say("المتصفح منع فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وحاول تاني.", "err"); return; }
+      say("فتحت نافذة الطباعة — اختار «حفظ كـ PDF».", "ok");
+    };
+    return b;
+  }
+
+  function actionRow(kind, j, plainText) {
+    var row = document.createElement("div");
+    row.className = "result-actions";
+    row.appendChild(copyBtn(plainText));
+    row.appendChild(pdfButton(kind, j));
+    return row;
+  }
+
   function showResult(j) {
     resultEl.innerHTML = "";
     resultEl.hidden = false;
@@ -361,14 +405,14 @@
       wrap.appendChild(allBtn);
       resultEl.appendChild(meta);
       resultEl.appendChild(wrap);
-      resultEl.appendChild(copyBtn(j.quiz.questions.map(function (q, i) { return (i + 1) + ". " + q.q + "\nالإجابة: " + q.a; }).join("\n\n")));
+      resultEl.appendChild(actionRow("quiz", j, j.quiz.questions.map(function (q, i) { return (i + 1) + ". " + q.q + "\nالإجابة: " + q.a; }).join("\n\n")));
       return;
     }
 
     if (j.mode === "flashcards" && j.cards && j.cards.length) {
       resultEl.appendChild(meta);
       resultEl.appendChild(flashcards(j.cards));
-      resultEl.appendChild(copyBtn(j.cards.map(function (c, i) { return (i + 1) + ". " + c.front + "\n" + c.back; }).join("\n\n")));
+      resultEl.appendChild(actionRow("cards", j, j.cards.map(function (c, i) { return (i + 1) + ". " + c.front + "\n" + c.back; }).join("\n\n")));
       return;
     }
 
@@ -377,7 +421,7 @@
     body.innerHTML = md(j.text || "");
     resultEl.appendChild(meta);
     resultEl.appendChild(body);
-    resultEl.appendChild(copyBtn(j.text || ""));
+    resultEl.appendChild(actionRow(j.mode === "explain" ? "explain" : "summary", j, j.text || ""));
   }
 
   function flashcards(cards) {
