@@ -1,0 +1,439 @@
+(function () {
+  "use strict";
+  var WORKER = "https://pdf-tools.max62076207.workers.dev";
+  var MAX_ONE = 25 * 1024 * 1024;
+  var MAX_CHARS = 16000;
+  var OCR_PAGES = 3;
+
+  var ERRORS = {
+    file_too_large: "الملف أكبر من 25 ميجا. صغّره وحاول تاني.",
+    ai_not_configured: "خدمة الذكاء الاصطناعي لسه مش مفعّلة. جرب تاني بعد شوية.",
+    ai_rate_limited: "استخدمت الأداة كتير في وقت قصير. استنى شوية وحاول تاني.",
+    ai_bad_request: "مش قادرين نقرا الملف ده. جرب ملف تاني.",
+    ai_too_long: "المصادر طويلة على التحليل مرة واحدة. اقفل مصدر أو اتنين وجرب تاني.",
+    ai_empty_text: "مفيش نص مقروء في الملف. لو الملف صور ممسوحة، ارفع الصفحات كصور.",
+    ai_quota: "الحد المجاني اليومي خلص. جرب تاني بعد منتصف الليل بتوقيت UTC.",
+    ai_upstream: "الموديل رجع خطأ. جرب تاني بعد شوية.",
+    network: "مفيش اتصال بالسيرفر. اتأكد من النت وحاول تاني.",
+    bad_file: "الملف تالف أو مش قابل للقراءة.",
+    no_source: "ضيف مصدر الأول (PDF أو صورة)."
+  };
+
+  var main = document.querySelector("main.tool");
+  if (!main) return;
+  var input = document.getElementById("fileInput"),
+      addBtn = document.getElementById("addBtn"),
+      srcList = document.getElementById("srcList"),
+      srcCount = document.getElementById("srcCount"),
+      srcEmpty = document.getElementById("srcEmpty"),
+      statusEl = document.getElementById("status"),
+      resultEl = document.getElementById("result"),
+      levelSel = document.getElementById("optLevel"),
+      btnSummary = document.getElementById("btnSummary"),
+      btnQuiz = document.getElementById("btnQuiz"),
+      btnCards = document.getElementById("btnCards"),
+      btnExplain = document.getElementById("btnExplain");
+  var sources = [];
+  var busy = false;
+  var seq = 0;
+
+  function say(msg, kind) { statusEl.textContent = msg || ""; statusEl.className = "status" + (kind ? " " + kind : ""); }
+  function fmt(b) { if (b < 1024) return b + " بايت"; if (b < 1048576) return (b / 1024).toFixed(0) + " كيلو"; return (b / 1048576).toFixed(1) + " ميجا"; }
+  function extOf(name) { var i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function setBusy(v) { busy = v; [btnSummary, btnQuiz, btnCards, btnExplain].forEach(function (b) { b.disabled = v; }); }
+
+  /* ---------------- sources panel ---------------- */
+  function renderSources() {
+    srcList.innerHTML = "";
+    srcCount.textContent = String(sources.length);
+    srcEmpty.hidden = sources.length > 0;
+    sources.forEach(function (s) {
+      var li = document.createElement("li");
+      li.className = "src-item" + (s.enabled ? "" : " off") + (s.state === "busy" ? " busy" : "");
+
+      var cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = s.enabled; cb.className = "src-cb";
+      cb.disabled = s.state !== "ready";
+      cb.title = "استخدم المصدر ده";
+      cb.onchange = function () { s.enabled = cb.checked; renderSources(); };
+      li.appendChild(cb);
+
+      var ic = document.createElement("span"); ic.className = "src-ic";
+      ic.textContent = s.kind === "pdf" ? "📄" : "🖼️";
+      li.appendChild(ic);
+
+      var body = document.createElement("span"); body.className = "src-body";
+      var nm = document.createElement("span"); nm.className = "src-name"; nm.textContent = s.name;
+      var meta = document.createElement("span"); meta.className = "src-meta";
+      if (s.state === "busy") meta.textContent = s.note || "بقرا…";
+      else if (s.state === "error") meta.textContent = s.note || "مقدرناش نقراه";
+      else meta.textContent = s.meta;
+      body.appendChild(nm); body.appendChild(meta);
+      li.appendChild(body);
+
+      var del = document.createElement("button");
+      del.type = "button"; del.className = "ico-btn"; del.textContent = "✕"; del.title = "شيل المصدر";
+      del.onclick = function () { sources = sources.filter(function (x) { return x.id !== s.id; }); renderSources(); };
+      li.appendChild(del);
+
+      srcList.appendChild(li);
+    });
+  }
+
+  function addSource(file) {
+    var ext = extOf(file.name);
+    var isPdf = ext === ".pdf";
+    var isImg = ext === ".jpg" || ext === ".jpeg" || ext === ".png";
+    if (!isPdf && !isImg) { say("الملف «" + file.name + "» مش PDF ولا صورة JPG/PNG.", "err"); return Promise.resolve(); }
+    if (file.size > MAX_ONE) { say("الملف «" + file.name + "» أكبر من 25 ميجا.", "err"); return Promise.resolve(); }
+
+    var src = { id: "s" + (++seq), name: file.name, kind: isPdf ? "pdf" : "image", size: file.size, text: "", enabled: true, state: "busy", note: "بقرا…", meta: "" };
+    sources.push(src);
+    renderSources();
+    var job = isPdf ? readPdfSource(file, src) : readImageSource(file, src);
+    return job.then(function () {
+      if (src.state !== "error") { src.state = "ready"; src.enabled = true; }
+      renderSources();
+    }).catch(function () {
+      src.state = "error"; src.note = "مقدرناش نقرا الملف";
+      renderSources();
+    });
+  }
+
+  function readImageSource(file, src) {
+    return downscaleImage(file).then(function (dataUrl) {
+      src.note = "بنقرا النص من الصورة…";
+      renderSources();
+      return ocrImage(dataUrl).then(function (text) {
+        if (!text || text.replace(/\s/g, "").length < 15) {
+          src.state = "error"; src.note = "مفيش نص واضح في الصورة";
+          return;
+        }
+        src.text = text;
+        src.meta = "صورة — " + text.length.toLocaleString("ar-EG") + " حرف";
+      });
+    });
+  }
+
+  function readPdfSource(file, src) {
+    return pdfjs().then(function (pdfjsLib) {
+      return readFileBytes(file).then(function (bytes) {
+        return pdfjsLib.getDocument({ data: bytes }).promise;
+      }).then(function (doc) {
+        src.pages = doc.numPages;
+        return extractPdfText(doc, src).then(function (text) {
+          if (text.replace(/\s/g, "").length >= 60) {
+            src.text = text;
+            src.meta = doc.numPages + " صفحة — " + text.length.toLocaleString("ar-EG") + " حرف";
+            return;
+          }
+          // scanned PDF: try OCR on the first pages
+          src.note = "ملف ممسوح — بنقرا أول " + OCR_PAGES + " صفحات كصور…";
+          renderSources();
+          return ocrPdfPages(doc, Math.min(OCR_PAGES, doc.numPages)).then(function (ocrText) {
+            if (!ocrText || ocrText.replace(/\s/g, "").length < 40) {
+              src.state = "error"; src.note = "مفيش نص مقروء — ارفع الصفحات كصور";
+              return;
+            }
+            src.text = ocrText;
+            src.meta = "ممسوح — اتقرأ أول " + Math.min(OCR_PAGES, doc.numPages) + " صفحات كصور";
+          });
+        });
+      });
+    });
+  }
+
+  /* ---------------- extraction helpers ---------------- */
+  var pdfjsP = null;
+  function pdfjs() {
+    if (!pdfjsP) pdfjsP = import("./pdf.min.js").then(function (m) {
+      m.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.js"; return m;
+    });
+    return pdfjsP;
+  }
+  function readFileBytes(file) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { res(new Uint8Array(r.result)); };
+      r.onerror = function () { rej(new Error("read")); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+  function extractPdfText(doc, src) {
+    var total = doc.numPages, out = [], chars = 0, chain = Promise.resolve();
+    for (var n = 1; n <= total && chars < MAX_CHARS + 2000; n++) {
+      (function (pageNo) {
+        chain = chain.then(function () {
+          if (src) { src.note = "بقرا صفحة " + pageNo + " من " + total + "…"; renderSources(); }
+          return doc.getPage(pageNo).then(function (page) { return page.getTextContent(); }).then(function (tc) {
+            var lines = {}, order = [];
+            tc.items.forEach(function (it) {
+              var y = Math.round(it.transform[5] / 3) * 3;
+              if (!lines[y]) { lines[y] = []; order.push(y); }
+              lines[y].push({ x: it.transform[4], s: it.str });
+            });
+            order.sort(function (a, b) { return b - a; });
+            var body = order.map(function (y) {
+              return lines[y].sort(function (a, b) { return a.x - b.x; }).map(function (o) { return o.s; }).join(" ").replace(/\s+/g, " ").trim();
+            }).filter(Boolean).join("\n");
+            if (body) { out.push(body); chars += body.length; }
+          });
+        });
+      })(n);
+    }
+    return chain.then(function () { return out.join("\n\n"); });
+  }
+  function ocrPdfPages(doc, maxPages) {
+    var out = [], chain = Promise.resolve();
+    for (var n = 1; n <= maxPages; n++) {
+      (function (pageNo) {
+        chain = chain.then(function () {
+          return doc.getPage(pageNo).then(function (page) {
+            var vp = page.getViewport({ scale: 1.7 });
+            var c = document.createElement("canvas");
+            c.width = Math.min(1600, Math.round(vp.width));
+            c.height = Math.round(vp.height * (c.width / vp.width));
+            var ctx = c.getContext("2d");
+            ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+            return page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: c.width / vp.width }) }).promise.then(function () {
+              return ocrImage(c.toDataURL("image/jpeg", 0.85));
+            });
+          }).then(function (t) { if (t) out.push(t); });
+        });
+      })(n);
+    }
+    return chain.then(function () { return out.join("\n\n"); });
+  }
+  function downscaleImage(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var maxSide = 1600, w = img.naturalWidth, h = img.naturalHeight;
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+        var c = document.createElement("canvas"); c.width = cw; c.height = ch;
+        var ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        var data = c.toDataURL("image/jpeg", 0.86);
+        URL.revokeObjectURL(url);
+        res(data);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error("img")); };
+      img.src = url;
+    });
+  }
+
+  /* ---------------- network ---------------- */
+  function postJSON(path, body) {
+    return fetch(WORKER + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null;
+        try { j = JSON.parse(t); } catch (e) {}
+        if (!r.ok) throw new Error((j && j.error && j.error.code) || "ai_upstream");
+        if (!j) throw new Error("ai_upstream");
+        return j;
+      });
+    });
+  }
+  function ocrImage(dataUrl) {
+    return postJSON("/ocr", { image: dataUrl }).then(function (j) { return j.text || ""; });
+  }
+
+  /* ---------------- generate ---------------- */
+  function buildText() {
+    var on = sources.filter(function (s) { return s.enabled && s.text; });
+    if (!on.length) return null;
+    var parts = [], total = 0, truncated = false;
+    for (var i = 0; i < on.length; i++) {
+      var head = (i ? "\n\n" : "") + "=== المصدر " + (i + 1) + ": " + on[i].name + " ===\n";
+      var remain = MAX_CHARS - total - head.length;
+      if (remain < 300) { truncated = true; break; }
+      var t = on[i].text;
+      if (t.length > remain) { t = t.slice(0, remain); truncated = true; }
+      parts.push(head + t); total += head.length + t.length;
+    }
+    return { text: parts.join(""), truncated: truncated, count: on.length };
+  }
+
+  function generate(mode) {
+    if (busy) return;
+    var built = buildText();
+    if (!built) { say(ERRORS.no_source, "err"); return; }
+    var labels = { summary: "بكتب الملخص…", quiz: "بجهّز الكويز…", flashcards: "بجهّز بطاقات المذاكرة…", explain: "بكتب الشرح…" };
+    setBusy(true);
+    resultEl.hidden = true; resultEl.innerHTML = "";
+    say(labels[mode] + " (" + built.count + " مصدر)", "busy");
+    var started = Date.now();
+    postJSON("/ai", { mode: mode, level: (levelSel && levelSel.value) || "medium", text: built.text })
+      .then(function (j) {
+        say("خلص في " + Math.round((Date.now() - started) / 1000) + " ثانية.", "ok");
+        showResult(j);
+      })
+      .catch(function (e) {
+        var code = (e && e.message && ERRORS[e.message]) ? e.message : "ai_upstream";
+        if (e && e.message === "Failed to fetch") code = "network";
+        say(ERRORS[code] || ERRORS.ai_upstream, "err");
+      })
+      .then(function () { setBusy(false); });
+  }
+
+  /* ---------------- rendering ---------------- */
+  function inline(s) {
+    return s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  }
+  function md(src) {
+    var lines = esc(src).split(/\r?\n/);
+    var html = [], para = [], listType = null, listItems = [];
+    function flushPara() { if (para.length) { html.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } }
+    function flushList() {
+      if (listType) { html.push("<" + listType + ">" + listItems.map(function (x) { return "<li>" + inline(x) + "</li>"; }).join("") + "</" + listType + ">"); listType = null; listItems = []; }
+    }
+    lines.forEach(function (raw) {
+      var t = raw.trim();
+      if (!t) { flushPara(); flushList(); return; }
+      var h = t.match(/^(#{1,6})\s+(.*)$/);
+      if (h) { flushPara(); flushList(); var lv = Math.min(4, h[1].length + 1); html.push("<h" + lv + ">" + inline(h[2]) + "</h" + lv + ">"); return; }
+      if (/^---+$/.test(t)) { flushPara(); flushList(); html.push("<hr>"); return; }
+      var ul = t.match(/^[-*•]\s+(.*)$/);
+      if (ul) { flushPara(); if (listType !== "ul") { flushList(); listType = "ul"; } listItems.push(ul[1]); return; }
+      var ol = t.match(/^\d+[.)]\s+(.*)$/);
+      if (ol) { flushPara(); if (listType !== "ol") { flushList(); listType = "ol"; } listItems.push(ol[1]); return; }
+      flushList(); para.push(t);
+    });
+    flushPara(); flushList();
+    return html.join("\n");
+  }
+
+  function copyBtn(text) {
+    var b = document.createElement("button");
+    b.className = "ai-copy"; b.type = "button"; b.textContent = "انسخ النص";
+    b.onclick = function () {
+      var done = function () { b.textContent = "اتنسخ ✓"; setTimeout(function () { b.textContent = "انسخ النص"; }, 1800); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
+      else {
+        var ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); done(); } catch (e) {}
+        ta.remove();
+      }
+    };
+    return b;
+  }
+
+  function showResult(j) {
+    resultEl.innerHTML = "";
+    resultEl.hidden = false;
+    var meta = document.createElement("p");
+    meta.className = "meta";
+    var bits = [];
+    if (j.chars_in) bits.push(j.chars_in.toLocaleString("ar-EG") + " حرف من المصادر");
+    if (j.truncated) bits.push("المصادر طويلة، اتحلل الجزء الأول");
+    meta.textContent = bits.join(" — ");
+
+    if (j.mode === "quiz" && j.quiz && j.quiz.questions && j.quiz.questions.length) {
+      var wrap = document.createElement("div");
+      wrap.className = "quiz";
+      var allBtn = document.createElement("button");
+      allBtn.type = "button"; allBtn.className = "ai-copy"; allBtn.textContent = "اعرض كل الإجابات";
+      var shown = false;
+      j.quiz.questions.forEach(function (q, i) {
+        var card = document.createElement("div"); card.className = "quiz-card";
+        var qt = document.createElement("p"); qt.className = "quiz-q";
+        qt.innerHTML = "<span class='quiz-n'>" + (i + 1) + "</span> " + inline(esc(q.q));
+        var ab = document.createElement("button"); ab.type = "button"; ab.className = "quiz-reveal"; ab.textContent = "اعرض الإجابة";
+        var at = document.createElement("p"); at.className = "quiz-a"; at.hidden = true; at.innerHTML = inline(esc(q.a || "—"));
+        ab.onclick = function () { at.hidden = !at.hidden; ab.textContent = at.hidden ? "اعرض الإجابة" : "اخفي الإجابة"; };
+        card.appendChild(qt); card.appendChild(ab); card.appendChild(at);
+        wrap.appendChild(card);
+      });
+      allBtn.onclick = function () {
+        shown = !shown;
+        Array.prototype.forEach.call(wrap.querySelectorAll(".quiz-a"), function (a) { a.hidden = !shown; });
+        Array.prototype.forEach.call(wrap.querySelectorAll(".quiz-reveal"), function (b) { b.textContent = shown ? "اخفي الإجابة" : "اعرض الإجابة"; });
+        allBtn.textContent = shown ? "اخفي كل الإجابات" : "اعرض كل الإجابات";
+      };
+      wrap.appendChild(allBtn);
+      resultEl.appendChild(meta);
+      resultEl.appendChild(wrap);
+      resultEl.appendChild(copyBtn(j.quiz.questions.map(function (q, i) { return (i + 1) + ". " + q.q + "\nالإجابة: " + q.a; }).join("\n\n")));
+      return;
+    }
+
+    if (j.mode === "flashcards" && j.cards && j.cards.length) {
+      resultEl.appendChild(meta);
+      resultEl.appendChild(flashcards(j.cards));
+      resultEl.appendChild(copyBtn(j.cards.map(function (c, i) { return (i + 1) + ". " + c.front + "\n" + c.back; }).join("\n\n")));
+      return;
+    }
+
+    var body = document.createElement("div");
+    body.className = "ai-out";
+    body.innerHTML = md(j.text || "");
+    resultEl.appendChild(meta);
+    resultEl.appendChild(body);
+    resultEl.appendChild(copyBtn(j.text || ""));
+  }
+
+  function flashcards(cards) {
+    var wrap = document.createElement("div");
+    wrap.className = "fc-wrap";
+    var idx = 0, flipped = false;
+    var prog = document.createElement("div"); prog.className = "fc-progress";
+    var card = document.createElement("button"); card.type = "button"; card.className = "fc-card";
+    var face = document.createElement("span"); face.className = "fc-face";
+    var hint = document.createElement("span"); hint.className = "fc-hint";
+    card.appendChild(face); card.appendChild(hint);
+    var nav = document.createElement("div"); nav.className = "fc-nav";
+    var prev = document.createElement("button"); prev.type = "button"; prev.className = "fc-btn"; prev.textContent = "→ السابق";
+    var next = document.createElement("button"); next.type = "button"; next.className = "fc-btn fc-next"; next.textContent = "التالي ←";
+    nav.appendChild(prev); nav.appendChild(next);
+
+    function paint() {
+      var c = cards[idx];
+      prog.textContent = "بطاقة " + (idx + 1) + " من " + cards.length;
+      face.textContent = flipped ? (c.back || "—") : (c.front || "—");
+      card.className = "fc-card" + (flipped ? " flipped" : "");
+      hint.textContent = flipped ? "الإجابة — دوس ترجع للسؤال" : "دوس على البطاقة تعرض الإجابة";
+      prev.disabled = idx === 0; next.disabled = idx === cards.length - 1;
+    }
+    card.onclick = function () { flipped = !flipped; paint(); };
+    prev.onclick = function () { if (idx > 0) { idx--; flipped = false; paint(); } };
+    next.onclick = function () { if (idx < cards.length - 1) { idx++; flipped = false; paint(); } };
+    wrap.appendChild(prog); wrap.appendChild(card); wrap.appendChild(nav);
+    paint();
+    return wrap;
+  }
+
+  /* ---------------- events ---------------- */
+  addBtn.addEventListener("click", function () { if (!busy) input.click(); });
+  input.addEventListener("change", function () {
+    var files = Array.prototype.slice.call(input.files || []);
+    input.value = "";
+    if (!files.length) return;
+    say("بضيف " + files.length + " مصدر…", "busy");
+    setBusy(true);
+    var chain = Promise.resolve();
+    files.forEach(function (f) { chain = chain.then(function () { return addSource(f); }); });
+    chain.then(function () {
+      setBusy(false);
+      var ready = sources.filter(function (s) { return s.state === "ready"; }).length;
+      var bad = sources.filter(function (s) { return s.state === "error"; }).length;
+      if (ready) say("المصادر جاهزة (" + ready + "). اختار ملخص أو كويز أو بطاقات أو شرح.", "ok");
+      else if (bad) say("مقدرناش نقرا المصادر دي. جرب ملف تاني أو صور أوضح.", "err");
+      else say("");
+    });
+  });
+
+  btnSummary.addEventListener("click", function () { generate("summary"); });
+  btnQuiz.addEventListener("click", function () { generate("quiz"); });
+  btnCards.addEventListener("click", function () { generate("flashcards"); });
+  btnExplain.addEventListener("click", function () { generate("explain"); });
+
+  renderSources();
+})();
