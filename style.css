@@ -24,6 +24,11 @@ p{margin:0 0 .7rem}
 .brand:hover{text-decoration:none}
 .brand .mark{width:26px;height:26px;color:var(--accent);flex:0 0 auto}
 .brand-logo{height:36px;width:auto;display:block}
+.auth-btn{font:inherit;font-size:.76rem;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:.34rem .7rem;cursor:pointer;white-space:nowrap;transition:border-color .14s ease,background-color .14s ease,color .14s ease}
+.auth-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.auth-btn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.auth-btn:disabled{opacity:.6;cursor:default}
+@media (max-width:520px){.auth-btn{font-size:.72rem;padding:.3rem .6rem}}
 @media (min-width:700px){.brand-logo{height:40px}}
 .wordmark{display:inline-flex;align-items:center;font-size:1.08rem;font-weight:800;letter-spacing:-.01em;color:var(--ink);line-height:1;unicode-bidi:isolate}
 .wordmark .wm-heart{width:.82em;height:.74em;color:#d81c1f;margin:0 .045em 0 .02em;flex:0 0 auto;transform:translateY(.03em)}
