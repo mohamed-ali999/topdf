@@ -13,7 +13,7 @@
 <meta property="og:locale" content="ar_AR">
 <meta name="theme-color" content="#2563eb">
 <link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "دمج ملفات PDF", "url": "https://mohamed-ali999.github.io/topdf/merge-pdf.html", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web", "inLanguage": "ar", "description": "ادمج ملفات PDF في ملف واحد أونلاين مجانًا. رتّب الملفات زي ما تحب، والملفات مش بتتبعت لأي سيرفر.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}, "isPartOf": {"@type": "WebSite", "name": "ToPdf", "url": "https://mohamed-ali999.github.io/topdf/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://mohamed-ali999.github.io/topdf/"}, {"@type": "ListItem", "position": 2, "name": "دمج ملفات PDF", "item": "https://mohamed-ali999.github.io/topdf/merge-pdf.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "فيه حد لعدد الملفات؟", "acceptedAnswer": {"@type": "Answer", "text": "لحد 20 ملف، والحجم الكلي لحد 100 ميجا."}}, {"@type": "Question", "name": "الملفات بتترفع؟", "acceptedAnswer": {"@type": "Answer", "text": "لأ، كل حاجة بتتم في المتصفح."}}, {"@type": "Question", "name": "بيحافظ على الجودة؟", "acceptedAnswer": {"@type": "Answer", "text": "أيوه، الصفحات بتتنقل زي ما هي من غير إعادة ضغط."}}]}]}</script>
 </head>
 <body>
@@ -37,7 +37,7 @@
       <div class="drop-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v6a4 4 0 0 0 4 4h5"/><path d="M8 21v-6a4 4 0 0 1 4-4h5"/><path d="M14 10l3 3-3 3"/></svg></div>
       <strong>اختار ملف أو اسحبه هنا</strong>
       <span class="hint"></span>
-      <input type="file" id="fileInput" accept=".pdf,application/pdf" multiple hidden>
+      <input type="file" id="fileInput" class="sr-only" accept=".pdf,application/pdf" multiple>
     </div>
     <ul class="files" id="fileList" hidden></ul>
     <div class="opts" id="toolOptions"></div>
@@ -73,6 +73,6 @@
   <p>ToPdf — أدوات تحويل ملفات عربية شغالة في المتصفح. الملفات المحلية مش بتطلع من جهازك.</p>
   <p class="tiny">تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
 </footer>
-<script src="site.js" defer></script>
+<script src="site.js?v=2" defer></script>
 </body>
 </html>
