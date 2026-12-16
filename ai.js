@@ -106,6 +106,7 @@
       src.note = "بنقرا النص من الصورة…";
       renderSources();
       return ocrImage(dataUrl).then(function (text) {
+        text = normalizeArabicText(text);
         if (!text || text.replace(/\s/g, "").length < 15) {
           src.state = "error"; src.note = "مفيش نص واضح في الصورة";
           return;
@@ -160,6 +161,33 @@
       r.readAsArrayBuffer(file);
     });
   }
+  function normalizeArabicText(t) {
+    var s = String(t || "");
+    try { s = s.normalize("NFKC"); } catch (e) {}
+    return s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g, "")
+            .replace(/[\u00a0\u2007\u202f]/g, " ")
+            .replace(/[ \t]+\n/g, "\n")
+            .replace(/\n{3,}/g, "\n\n");
+  }
+  function isArabicLine(s) {
+    var ar = (s.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFEFF]/g) || []).length;
+    var la = (s.match(/[A-Za-z]/g) || []).length;
+    return ar > la;
+  }
+  function joinLine(parts, rtl) {
+    parts.sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
+    var out = "";
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i], prev = parts[i - 1];
+      if (prev) {
+        var gap = rtl ? (prev.x - (p.x + p.w)) : (p.x - (prev.x + prev.w));
+        var bothLatin = /[A-Za-z0-9]$/.test(prev.s) && /^[A-Za-z0-9]/.test(p.s);
+        if (gap > 1.5 || bothLatin || /\s$/.test(prev.s) || /^\s/.test(p.s)) out += " ";
+      }
+      out += p.s;
+    }
+    return out.replace(/[ \t]+/g, " ").trim();
+  }
   function extractPdfText(doc, src) {
     var total = doc.numPages, out = [], chars = 0, chain = Promise.resolve();
     for (var n = 1; n <= total && chars < MAX_CHARS + 2000; n++) {
@@ -169,20 +197,23 @@
           return doc.getPage(pageNo).then(function (page) { return page.getTextContent(); }).then(function (tc) {
             var lines = {}, order = [];
             tc.items.forEach(function (it) {
+              if (!it.str || !it.str.length) return;
               var y = Math.round(it.transform[5] / 3) * 3;
               if (!lines[y]) { lines[y] = []; order.push(y); }
-              lines[y].push({ x: it.transform[4], s: it.str });
+              lines[y].push({ x: it.transform[4], w: it.width || 0, s: it.str });
             });
             order.sort(function (a, b) { return b - a; });
             var body = order.map(function (y) {
-              return lines[y].sort(function (a, b) { return a.x - b.x; }).map(function (o) { return o.s; }).join(" ").replace(/\s+/g, " ").trim();
+              var parts = lines[y];
+              var probe = parts.map(function (p) { return p.s; }).join("");
+              return joinLine(parts, isArabicLine(probe));
             }).filter(Boolean).join("\n");
             if (body) { out.push(body); chars += body.length; }
           });
         });
       })(n);
     }
-    return chain.then(function () { return out.join("\n\n"); });
+    return chain.then(function () { return normalizeArabicText(out.join("\n\n")); });
   }
   function ocrPdfPages(doc, maxPages) {
     var out = [], chain = Promise.resolve();
@@ -203,7 +234,7 @@
         });
       })(n);
     }
-    return chain.then(function () { return out.join("\n\n"); });
+    return chain.then(function () { return normalizeArabicText(out.join("\n\n")); });
   }
   function downscaleImage(file) {
     return new Promise(function (res, rej) {
