@@ -61,8 +61,8 @@
       <h2 class="studio-h">اعمل إيه من المصادر؟</h2>
       <div class="ai-actions" id="aiActions">
         <button class="ai-btn" id="btnSummary" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg></span><strong>ملخص</strong><span class="ai-sub">أهم النقاط والمصطلحات</span></button>
-        <button class="ai-btn" id="btnQuiz" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></span><strong>كويز</strong><span class="ai-sub">عدد على حسب ملفك</span></button>
-        <button class="ai-btn" id="btnCards" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="1.5"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/></svg></span><strong>بطاقات مذاكرة</strong><span class="ai-sub">عدد على حسب ملفك</span></button>
+        <button class="ai-btn" id="btnQuiz" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></span><strong>كويز</strong><span class="ai-sub"></span></button>
+        <button class="ai-btn" id="btnCards" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="1.5"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/></svg></span><strong>بطاقات مذاكرة</strong><span class="ai-sub"></span></button>
         <button class="ai-btn" id="btnExplain" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.5.4-.5 1.1-.5 1.6V16H9v-.5c0-.5 0-1.2-.5-1.6A6 6 0 0 1 12 3z"/></svg></span><strong>شرح</strong><span class="ai-sub">شرح مبسّط بمثال</span></button>
       </div>
       <p class="plan-line" id="planLine" hidden></p>
@@ -79,7 +79,7 @@
   <section class="about">
     <h2>إزاي بيشتغل</h2>
     <p>بنقرا نص كل مصدر جوه متصفحك: الـPDF بـpdf.js، والصور بموديل رؤية. بعد كده بنبعت نص المصادر المفعّلة لموديل ذكاء اصطناعي على Cloudflare، ويرجعلك ملخص أو كويز أو بطاقات أو شرح بالعربي.</p>
-    <ol class="steps"><li>ضيف مصدر أو أكتر.</li><li>استنى لحد ما يقرا النص (بنوريك عدد الصفحات والحروف).</li><li>اختار ملخص أو كويز أو بطاقات أو شرح — وبنحدد عدد الأسئلة والبطاقات على حسب حجم الملف وأقسامه.</li></ol>
+    <ol class="steps"><li>ضيف مصدر أو أكتر.</li><li>استنى لحد ما يقرا النص (بنوريك عدد الصفحات والحروف).</li><li>اختار ملخص أو كويز أو بطاقات أو شرح.</li></ol>
   </section>
   <section class="faq">
     <h2>أسئلة شائعة</h2>
@@ -107,7 +107,7 @@
   <p class="tiny">الملخص والكويز والبطاقات بيستخدموا Cloudflare Workers AI. تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
 </footer>
 <script src="firebase-config.js?v=1" defer></script>
-<script src="ai.js?v=8" defer></script>
+<script src="ai.js?v=9" defer></script>
 <script src="auth.js?v=1" defer></script>
 </body>
 </html>

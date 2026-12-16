@@ -393,6 +393,8 @@
     if (!on.length) {
       currentPlan = null;
       if (planLine) { planLine.hidden = true; planLine.textContent = ""; }
+      var q0 = btnQuiz && btnQuiz.querySelector(".ai-sub"); if (q0) q0.textContent = "";
+      var c0 = btnCards && btnCards.querySelector(".ai-sub"); if (c0) c0.textContent = "";
       return;
     }
     var text = on.map(function (s) { return s.text; }).join("\n\n");
