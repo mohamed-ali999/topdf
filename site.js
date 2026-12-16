@@ -98,6 +98,27 @@
   drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
   input.addEventListener("change", function () { if (input.files) addFiles(input.files); input.value = ""; });
 
+  // file handed over from the home page drop zone
+  (function () {
+    try {
+      var open = indexedDB.open("topdf-pending", 1);
+      open.onupgradeneeded = function () { if (!open.result.objectStoreNames.contains("files")) open.result.createObjectStore("files"); };
+      open.onsuccess = function () {
+        var d = open.result;
+        if (!d.objectStoreNames.contains("files")) return;
+        var tx = d.transaction("files", "readwrite"), st = tx.objectStore("files"), g = st.get("pending");
+        g.onsuccess = function () {
+          var rec = g.result; if (!rec || !rec.blob) return;
+          st.delete("pending");
+          try {
+            addFiles([new File([rec.blob], rec.name, { type: rec.type || "" })]);
+            say("الملف جاهز — اضغط " + defaultLabel + ".", "ok");
+          } catch (e) {}
+        };
+      };
+    } catch (e) {}
+  })();
+
   var optMode = document.getElementById("optMode"), rangesWrap = document.getElementById("rangesWrap");
   if (optMode) optMode.addEventListener("change", function () { rangesWrap.hidden = optMode.value !== "ranges"; });
 

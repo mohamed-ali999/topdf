@@ -17,7 +17,7 @@
 <link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="/topdf/favicon-32.png">
 <link rel="apple-touch-icon" href="/topdf/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "pdf convertco", "url": "https://mohamed-ali999.github.io/topdf/", "inLanguage": "ar", "description": "أدوات عربية مجانية للتحويل من وإلى PDF: صور، Word، Excel، PowerPoint، ودمج وتقسيم وضغط ملفات PDF. معظم الأدوات بتشتغل جوه متصفحك."}, {"@type": "WebApplication", "name": "pdf convertco", "url": "https://mohamed-ali999.github.io/topdf/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web", "inLanguage": "ar", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}}]}</script>
 </head>
 <body>
@@ -41,77 +41,76 @@
 <main class="home">
   <section class="hero">
     <h1>حوّل ملفاتك من وإلى PDF</h1>
-    <p>صور، Word، Excel، PowerPoint، وتجميع وتقسيم وضغط ملفات PDF — بأدوات عربية بسيطة وسريعة.</p>
-    <p class="hero-note">الأدوات بتشتغل جوه متصفحك — ملفاتك مش بتطلع من جهازك.</p>
+    <p class="sub">اسحب ملفك هنا واختار الأداة — بدون تسجيل.</p>
+    <div class="quick" id="quickDrop" role="button" tabindex="0" aria-label="اسحب ملف أو اضغط للاختيار">
+      <span class="quick-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>
+      <strong>اسحب ملفك هنا</strong>
+      <span class="hint">أو اضغط للاختيار — صور، Word، Excel، PowerPoint، PDF</span>
+      <input type="file" id="quickInput" hidden multiple accept=".jpg,.jpeg,.png,.pdf,.docx,.xlsx,.pptx">
+    </div>
+    <div class="quick-pick" id="quickPick" hidden>
+      <p>ملف <span class="qname" id="qname"></span> — تحبه إيه؟</p>
+      <div class="chips"><button class="chip" type="button" data-go="pdf-to-word.html">Word</button><button class="chip" type="button" data-go="pdf-to-excel.html">Excel</button><button class="chip" type="button" data-go="pdf-to-powerpoint.html">PowerPoint</button><button class="chip" type="button" data-go="pdf-to-jpg.html">صور JPG</button><button class="chip" type="button" data-go="pdf-to-html.html">HTML</button><button class="chip" type="button" data-go="merge-pdf.html">دمج</button><button class="chip" type="button" data-go="split-pdf.html">تقسيم</button><button class="chip" type="button" data-go="compress-pdf.html">ضغط</button></div>
+    </div>
   </section>
-  <section class="group" id="ai">
-  <div class="group-head"><h2>ذكاء اصطناعي </h2><p>ارفع ملف أو صورة وخد ملخص أو كويز أو شرح بالعربي</p></div>
-  <div class="cards"><a class="card" href="ai.html">
+<section class="group" id="ai">
+  <div class="group-head"><h2>ذكاء اصطناعي</h2><p>ملخص وكويز وفلاش كاردز</p></div>
+  <div class="cards"><a class="card ai-card" href="ai.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M3 12h3M18 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg></span>
-  <span class="card-body"><strong>ملخص وكويز وشرح</strong><span class="line">ارفع PDF أو صورة، وخد ملخص للنص أو كويز أسئلة وإجابات أو شرح مبسّط.</span></span>
+  <span class="card-body"><strong>ملخص وكويز وشرح</strong><span class="line">من PDF أو صورة</span></span>
+  <span class="go">افتح الاستوديو</span>
 </a></div>
 </section>
-  <section class="group" id="to-pdf">
-  <div class="group-head"><h2>تحويل إلى PDF</h2><p>حوّل صورك وملفات Office لملف PDF</p></div>
+<section class="group" id="to-pdf">
+  <div class="group-head"><h2>تحويل إلى PDF</h2><p>صور وملفات Office</p></div>
   <div class="cards"><a class="card" href="jpg-to-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg></span>
-  <span class="card-body"><strong>تحويل JPG إلى PDF</strong><span class="line">حوّل صور JPG أو PNG لملف PDF واحد بترتيب تختاره.</span></span>
+  <span class="card-body"><strong>JPG إلى PDF</strong><span class="line">صور لملف PDF واحد</span></span>
 </a><a class="card" href="word-to-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
-  <span class="card-body"><strong>تحويل Word إلى PDF</strong><span class="line">حوّل ملف Word (.docx) لـ PDF بنفس التنسيق.</span></span>
+  <span class="card-body"><strong>Word إلى PDF</strong><span class="line">docx بنفس التنسيق</span></span>
 </a><a class="card" href="powerpoint-to-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg></span>
-  <span class="card-body"><strong>تحويل PowerPoint إلى PDF</strong><span class="line">حوّل عرض PowerPoint (.pptx) لـ PDF بكل الشرائح.</span></span>
+  <span class="card-body"><strong>PowerPoint إلى PDF</strong><span class="line">pptx بكل الشرائح</span></span>
 </a><a class="card" href="excel-to-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg></span>
-  <span class="card-body"><strong>تحويل Excel إلى PDF</strong><span class="line">حوّل ملف Excel (.xlsx) لـ PDF بالجداول كاملة.</span></span>
+  <span class="card-body"><strong>Excel إلى PDF</strong><span class="line">xlsx بالجداول</span></span>
 </a></div>
 </section>
 <section class="group" id="from-pdf">
-  <div class="group-head"><h2>تحويل من PDF</h2><p>حوّل صفحات PDF لصور أو ملفات Office</p></div>
+  <div class="group-head"><h2>تحويل من PDF</h2><p>PDF لصور وملفات Office</p></div>
   <div class="cards"><a class="card" href="pdf-to-jpg.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg></span>
-  <span class="card-body"><strong>تحويل PDF إلى صور JPG</strong><span class="line">حوّل كل صفحة في الـ PDF لصورة JPG بجودة تختارها.</span></span>
+  <span class="card-body"><strong>PDF إلى JPG</strong><span class="line">كل صفحة صورة</span></span>
 </a><a class="card" href="pdf-to-word.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
-  <span class="card-body"><strong>تحويل PDF إلى Word</strong><span class="line">حوّل الـ PDF لملف Word (.docx) تقدر تعدّل فيه.</span></span>
+  <span class="card-body"><strong>PDF إلى Word</strong><span class="line">docx قابل للتعديل</span></span>
 </a><a class="card" href="pdf-to-excel.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg></span>
-  <span class="card-body"><strong>تحويل PDF إلى Excel</strong><span class="line">حوّل جداول الـ PDF لملف Excel (.xlsx).</span></span>
+  <span class="card-body"><strong>PDF إلى Excel</strong><span class="line">جداول في xlsx</span></span>
 </a><a class="card" href="pdf-to-powerpoint.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg></span>
-  <span class="card-body"><strong>تحويل PDF إلى PowerPoint</strong><span class="line">حوّل صفحات الـ PDF لشرائح PowerPoint (.pptx).</span></span>
+  <span class="card-body"><strong>PDF إلى PowerPoint</strong><span class="line">شرائح pptx</span></span>
 </a><a class="card" href="pdf-to-html.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg></span>
-  <span class="card-body"><strong>تحويل PDF إلى HTML</strong><span class="line">حوّل نص الـ PDF لصفحة HTML تقدر تعرضها في أي متصفح.</span></span>
+  <span class="card-body"><strong>PDF إلى HTML</strong><span class="line">صفحة HTML</span></span>
 </a></div>
 </section>
 <section class="group" id="pdf-tools">
-  <div class="group-head"><h2>أدوات PDF</h2><p>دمج وتقسيم وضغط ملفات PDF</p></div>
+  <div class="group-head"><h2>أدوات PDF</h2><p>دمج وتقسيم وضغط</p></div>
   <div class="cards"><a class="card" href="merge-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v6a4 4 0 0 0 4 4h5"/><path d="M8 21v-6a4 4 0 0 1 4-4h5"/><path d="M14 10l3 3-3 3"/></svg></span>
-  <span class="card-body"><strong>دمج ملفات PDF</strong><span class="line">اجمع أكتر من ملف PDF في ملف واحد بترتيب تختاره.</span></span>
+  <span class="card-body"><strong>دمج PDF</strong><span class="line">أكتر من ملف في واحد</span></span>
 </a><a class="card" href="split-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h6M4 12h4M4 18h6"/><path d="M14 5l6 7-6 7"/></svg></span>
-  <span class="card-body"><strong>تقسيم PDF</strong><span class="line">قسّم الـ PDF لملفات أصغر: كل صفحة لوحدها أو نطاق تختاره.</span></span>
+  <span class="card-body"><strong>تقسيم PDF</strong><span class="line">كل صفحة لوحدها</span></span>
 </a><a class="card" href="compress-pdf.html">
   <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></span>
-  <span class="card-body"><strong>ضغط PDF</strong><span class="line">صغّر حجم الـ PDF عشان يتبعت أو يترفع بسهولة.</span></span>
+  <span class="card-body"><strong>ضغط PDF</strong><span class="line">حجم أصغر</span></span>
 </a></div>
 </section>
-
-  <section class="privacy">
-    <h2>ملفاتك تفضل ملفاتك</h2>
-    <p>أدوات الصور وPDF (JPG→PDF، PDF→JPG، الدمج، التقسيم، الضغط، PDF→HTML) بتشتغل بالكامل جوه متصفحك — الملف مش بيتبعت لأي سيرفر.</p>
-    <p>أدوات Office بس (Word، Excel، PowerPoint) بتحتاج سيرفر لأن المتصفح مبيقدرش يقرا الصيغ دي. الملف بيتمسح تلقائيًا بعد دقايق من انتهاء التحويل.</p>
-  </section>
-  <section class="why">
-    <h2>ليه تستخدمه</h2>
-    <ul>
-      <li>بدون تسجيل ولا إعلانات مزعجة.</li>
-      <li>واجهة عربية من اليمين للشمال ومظبوطة على الموبايل.</li>
-      <li>كل أداة صفحة لوحدها بشرح بسيط قبل ما تستخدمها.</li>
-    </ul>
+  <section class="home-note">
+    <p><strong>ملفاتك تفضل عندك.</strong> أدوات الصور وPDF بتشتغل جوه متصفحك من غير رفع. تحويلات Office بس بتتم على السيرفر وتتمسح تلقائيًا بعد دقايق.</p>
   </section>
 </main>
 <footer class="site-foot">
@@ -119,7 +118,8 @@
   <p class="tiny">تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
 </footer>
 <script src="firebase-config.js?v=1" defer></script>
-<script src="site.js?v=7" defer></script>
+<script src="site.js?v=8" defer></script>
 <script src="auth.js?v=1" defer></script>
+<script src="home.js?v=1" defer></script>
 </body>
 </html>
