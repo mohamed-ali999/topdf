@@ -28,7 +28,7 @@
       srcEmpty = document.getElementById("srcEmpty"),
       statusEl = document.getElementById("status"),
       resultEl = document.getElementById("result"),
-      countSel = document.getElementById("optCount"),
+      planLine = document.getElementById("planLine"),
       btnSummary = document.getElementById("btnSummary"),
       btnQuiz = document.getElementById("btnQuiz"),
       btnCards = document.getElementById("btnCards"),
@@ -94,6 +94,9 @@
     });
   }
 
+  var _renderSources = renderSources;
+  renderSources = function () { _renderSources(); updatePlan(); };
+
   function addSource(file) {
     var ext = extOf(file.name);
     var isPdf = ext === ".pdf";
@@ -108,6 +111,9 @@
     return job.then(function () {
       if (src.state !== "error") { src.state = "ready"; src.enabled = true; }
       renderSources();
+      if (window.PDFC_AUTH && PDFC_AUTH.signedIn() && src.text) {
+        PDFC_AUTH.saveSource({ name: src.name, kind: src.kind, chars: src.text.length, text: src.text.slice(0, 20000) });
+      }
     }).catch(function () {
       src.state = "error"; src.note = "مقدرناش نقرا الملف";
       renderSources();
@@ -294,6 +300,114 @@
     return postJSON("/ocr", { image: dataUrl }).then(function (j) { return j.text || ""; });
   }
 
+  /* ---------------- plan: how many questions/cards ---------------- */
+  var HEAD_RE = /^(?:[\(\[]?\d{1,2}[\)\].\-–]\s+|(?:الفصل|الباب|المبحث|المحاضرة|الوحدة|القسم|الجزء|المقدمة|الخاتمة|المراجع|التمارين|أسئلة)(?=[\s:：]|$)|[IVXLC]{1,5}[\.\)]\s+|#{1,6}\s+)/;
+  var PUNCT_END = /[.،:؛!؟]$/;
+
+  function splitSections(text) {
+    var lines = String(text || "").replace(/\r/g, "").split("\n");
+    var marks = [], i, l;
+    for (i = 0; i < lines.length; i++) {
+      l = lines[i].trim();
+      if (!l || l.length > 90) continue;
+      var next = lines[i + 1] ? lines[i + 1].trim() : "";
+      var prev = lines[i - 1] ? lines[i - 1].trim() : "";
+      var head = false;
+      if (HEAD_RE.test(l)) head = true;
+      else if (l.length <= 60 && !/[.،؛!؟]/.test(l) && l.split(/\s+/).length >= 2) {
+        if (next.length >= 60) head = true;
+        else if (l.length <= 48 && prev === "") head = true;
+      }
+      if (head) marks.push(i);
+    }
+    var secs = [];
+    if (marks.length >= 2) {
+      for (i = 0; i < marks.length; i++) {
+        var start = marks[i], end = i + 1 < marks.length ? marks[i + 1] : lines.length;
+        var title = lines[start].trim().replace(/\s+/g, " ").slice(0, 70);
+        var body = lines.slice(start + 1, end).join("\n").trim();
+        if (body.length < 80) continue;
+        secs.push({ title: title, text: body });
+      }
+    }
+    if (secs.length < 2) {
+      var blocks = String(text || "").split(/\n{2,}/).map(function (b) { return b.trim(); }).filter(Boolean);
+      var buf = "", n = 0;
+      secs = [];
+      var flush = function () {
+        if (buf.trim().length > 0) { secs.push({ title: "جزء " + (n + 1), text: buf.trim() }); n++; buf = ""; }
+      };
+      for (i = 0; i < blocks.length; i++) {
+        buf += (buf ? "\n\n" : "") + blocks[i];
+        if (buf.length >= Math.max(650, Math.min(1300, String(text || "").length / 4))) flush();
+      }
+      flush();
+      if (secs.length < 2) secs = [{ title: "الملف كله", text: String(text || "").trim() }];
+    }
+    if (secs.length > 24) {
+      var merged = [], groupSize = Math.ceil(secs.length / 24);
+      for (i = 0; i < secs.length; i += groupSize) {
+        var chunk = secs.slice(i, i + groupSize);
+        merged.push({
+          title: chunk[0].title,
+          text: chunk.map(function (c) { return c.text; }).join("\n\n")
+        });
+      }
+      secs = merged;
+    }
+    secs.forEach(function (sc, idx) {
+      if (!/[\u0621-\u064Aa-zA-Z]/.test(sc.title || "")) sc.title = "جزء " + (idx + 1);
+      sc.chars = sc.text.length;
+    });
+    return secs;
+  }
+
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(n))); }
+
+  function makePlan(text) {
+    var secs = splitSections(text);
+    var total = 0;
+    secs.forEach(function (s) { total += s.chars; });
+    var ns = secs.length;
+    var q = clamp(ns * 1.5 + total / 1800, 6, 30);
+    var c = clamp(ns * 2 + total / 2400, 8, 40);
+    if (q < ns) q = Math.min(30, ns);
+    if (c < ns * 2) c = Math.min(40, ns * 2);
+    return { sections: secs, questions: q, cards: c, chars: total };
+  }
+
+  function arPlural(n, one, two, few, many) {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    if (n >= 3 && n <= 10) return n + " " + few;
+    return n + " " + many;
+  }
+  function qLabel(n) { return arPlural(n, "سؤال واحد", "سؤالين", "أسئلة", "سؤال"); }
+  function cLabel(n) { return arPlural(n, "بطاقة واحدة", "بطاقتين", "بطاقات", "بطاقة"); }
+  function sLabel(n) { return arPlural(n, "قسم واحد", "قسمين", "أقسام", "قسم"); }
+
+  var currentPlan = null;
+
+  function updatePlan() {
+    var on = sources.filter(function (s) { return s.enabled && s.text; });
+    if (!on.length) {
+      currentPlan = null;
+      if (planLine) { planLine.hidden = true; planLine.textContent = ""; }
+      return;
+    }
+    var text = on.map(function (s) { return s.text; }).join("\n\n");
+    currentPlan = makePlan(text);
+    if (planLine) {
+      planLine.hidden = false;
+      planLine.textContent = "هعمل " + qLabel(currentPlan.questions) + " و" + cLabel(currentPlan.cards) +
+        "، موزّعين على " + sLabel(currentPlan.sections.length) + " في الملف.";
+    }
+    var qs = btnQuiz && btnQuiz.querySelector(".ai-sub");
+    if (qs) qs.textContent = qLabel(currentPlan.questions) + " من ملفك";
+    var cs = btnCards && btnCards.querySelector(".ai-sub");
+    if (cs) cs.textContent = cLabel(currentPlan.cards) + " من ملفك";
+  }
+
   /* ---------------- generate ---------------- */
   function buildText() {
     var on = sources.filter(function (s) { return s.enabled && s.text; });
@@ -314,10 +428,15 @@
     if (busy) return;
     var built = buildText();
     if (!built) { say(ERRORS.no_source, "err"); return; }
-    var nQ = parseInt((countSel && countSel.value) || "8", 10) || 8;
-    var labels = { summary: "بكتب الملخص…", quiz: "بجهّز " + nQ + " أسئلة…", flashcards: "بجهّز بطاقات المذاكرة…", explain: "بكتب الشرح…" };
+    var plan = currentPlan || makePlan(built.text);
+    var labels = { summary: "بكتب الملخص…", quiz: "بجهّز " + qLabel(plan.questions) + "…", flashcards: "بجهّز " + cLabel(plan.cards) + "…", explain: "بكتب الشرح…" };
     var payload = { mode: mode, text: built.text };
-    if (mode === "quiz") payload.count = nQ;
+    if (mode === "quiz" || mode === "flashcards") {
+      payload.count = mode === "quiz" ? plan.questions : plan.cards;
+      payload.sections = plan.sections.map(function (s) {
+        return { title: s.title, chars: s.chars, text: s.text.slice(0, 2400) };
+      });
+    }
     setBusy(true);
     resultEl.hidden = true; resultEl.innerHTML = "";
     say(labels[mode] + " (" + built.count + " مصدر)", "busy");
@@ -326,6 +445,13 @@
       .then(function (j) {
         say("خلص في " + Math.round((Date.now() - started) / 1000) + " ثانية.", "ok");
         showResult(j);
+        if (window.PDFC_AUTH && PDFC_AUTH.signedIn()) {
+          PDFC_AUTH.saveResult({
+            mode: mode,
+            text: (j.text || "").slice(0, 20000),
+            sources: sources.filter(function (s) { return s.enabled && s.text; }).map(function (s) { return s.name; })
+          }).then(refreshSaved);
+        }
       })
       .catch(function (e) {
         var code = (e && e.message && ERRORS[e.message]) ? e.message : "ai_upstream";
@@ -436,6 +562,7 @@
       var shown = false;
       j.quiz.questions.forEach(function (q, i) {
         var card = document.createElement("div"); card.className = "quiz-card";
+        if (q.sec) { var sc = document.createElement("span"); sc.className = "quiz-sec"; sc.textContent = q.sec; card.appendChild(sc); }
         var qt = document.createElement("p"); qt.className = "quiz-q";
         qt.innerHTML = "<span class='quiz-n'>" + (i + 1) + "</span> " + inline(esc(q.q));
         var ab = document.createElement("button"); ab.type = "button"; ab.className = "quiz-reveal"; ab.textContent = "اعرض الإجابة";
@@ -453,7 +580,7 @@
       wrap.appendChild(allBtn);
       resultEl.appendChild(meta);
       resultEl.appendChild(wrap);
-      resultEl.appendChild(actionRow("quiz", j, j.quiz.questions.map(function (q, i) { return (i + 1) + ". " + q.q + "\nالإجابة: " + q.a; }).join("\n\n")));
+      resultEl.appendChild(actionRow("quiz", j, j.quiz.questions.map(function (q, i) { return (q.sec ? "[" + q.sec + "] " : "") + (i + 1) + ". " + q.q + "\nالإجابة: " + q.a; }).join("\n\n")));
       return;
     }
 
@@ -526,6 +653,39 @@
   btnQuiz.addEventListener("click", function () { generate("quiz"); });
   btnCards.addEventListener("click", function () { generate("flashcards"); });
   btnExplain.addEventListener("click", function () { generate("explain"); });
+
+  var savedWrap = document.getElementById("savedWrap"), savedList = document.getElementById("savedList");
+  var MODE_LABEL = { summary: "ملخص", quiz: "كويز", flashcards: "بطاقات", explain: "شرح" };
+
+  function refreshSaved() {
+    if (!savedWrap || !window.PDFC_AUTH || !PDFC_AUTH.signedIn()) {
+      if (savedWrap) savedWrap.hidden = true;
+      return;
+    }
+    PDFC_AUTH.listResults(6).then(function (rows) {
+      savedList.innerHTML = "";
+      if (!rows.length) { savedWrap.hidden = true; return; }
+      rows.forEach(function (r) {
+        var li = document.createElement("li");
+        li.className = "saved-item";
+        var t = document.createElement("span");
+        t.textContent = (MODE_LABEL[r.mode] || r.mode) + (r.sources && r.sources.length ? " — " + r.sources.join("، ") : "");
+        var m = document.createElement("span");
+        m.className = "meta";
+        try { m.textContent = new Date(r.createdAt && r.createdAt.seconds ? r.createdAt.seconds * 1000 : Date.now()).toLocaleDateString("ar-EG"); } catch (e) { m.textContent = ""; }
+        li.appendChild(t); li.appendChild(m);
+        li.onclick = function () { showResult({ mode: r.mode, text: r.text, chars_in: (r.text || "").length }); };
+        savedList.appendChild(li);
+      });
+      savedWrap.hidden = false;
+    });
+  }
+
+  if (window.PDFC_AUTH) { PDFC_AUTH.onChange(refreshSaved); refreshSaved(); }
+  else {
+    // auth.js may load after this file; retry once the DOM is idle
+    window.addEventListener("load", function () { if (window.PDFC_AUTH) { PDFC_AUTH.onChange(refreshSaved); refreshSaved(); } });
+  }
 
   renderSources();
 })();

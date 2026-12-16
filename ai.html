@@ -17,7 +17,7 @@
 <link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="/topdf/favicon-32.png">
 <link rel="apple-touch-icon" href="/topdf/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "استوديو الملفات بالذكاء الاصطناعي", "url": "https://mohamed-ali999.github.io/topdf/ai.html", "applicationCategory": "EducationalApplication", "operatingSystem": "Web", "inLanguage": "ar", "description": "ضيف ملفات PDF أو صور كمصادر، واطلب ملخص أو كويز أو بطاقات مذاكرة أو شرح مبسّط بالعربي.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}, "isPartOf": {"@type": "WebSite", "name": "pdf convertco", "url": "https://mohamed-ali999.github.io/topdf/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://mohamed-ali999.github.io/topdf/"}, {"@type": "ListItem", "position": 2, "name": "استوديو الملفات بالذكاء الاصطناعي", "item": "https://mohamed-ali999.github.io/topdf/ai.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "الملف بيطلع من جهازي؟", "acceptedAnswer": {"@type": "Answer", "text": "الملف نفسه مش بيتبعت ولا بيتخزن. النص المستخرج بس هو اللي بيتبعت للموديل عشان يعمل الملخص أو الكويز."}}, {"@type": "Question", "name": "أقدر أضيف أكتر من مصدر؟", "acceptedAnswer": {"@type": "Answer", "text": "أيوه، ضيف كذا PDF أو صورة، وكل مصدر تقدر تشيله أو تقفله من القايمة."}}, {"@type": "Question", "name": "بيشتغل على الصور والملفات الممسوحة؟", "acceptedAnswer": {"@type": "Answer", "text": "أيوه، صور JPG وPNG بتتقرا بموديل رؤية. والـPDF الممسوح بنحاول نقرا أول صفحاته كصور."}}, {"@type": "Question", "name": "المجاني فيه حدود؟", "acceptedAnswer": {"@type": "Answer", "text": "الأداة مجانية. فيه حد يومي للطلبات على السيرفر عشان الخدمة تفضل شغالة للكل، ولو خلص ترجع تاني بعد منتصف الليل بتوقيت UTC."}}]}]}</script>
 </head>
 <body>
@@ -63,22 +63,11 @@
       <h2 class="studio-h">اعمل إيه من المصادر؟</h2>
       <div class="ai-actions" id="aiActions">
         <button class="ai-btn" id="btnSummary" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg></span><strong>ملخص</strong><span class="ai-sub">أهم النقاط والمصطلحات</span></button>
-        <button class="ai-btn" id="btnQuiz" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></span><strong>كويز</strong><span class="ai-sub">8 أسئلة وإجاباتها</span></button>
-        <button class="ai-btn" id="btnCards" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="1.5"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/></svg></span><strong>بطاقات مذاكرة</strong><span class="ai-sub">10 بطاقات تقلبها</span></button>
+        <button class="ai-btn" id="btnQuiz" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></span><strong>كويز</strong><span class="ai-sub">عدد على حسب ملفك</span></button>
+        <button class="ai-btn" id="btnCards" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="1.5"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/></svg></span><strong>بطاقات مذاكرة</strong><span class="ai-sub">عدد على حسب ملفك</span></button>
         <button class="ai-btn" id="btnExplain" type="button"><span class="ai-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.5.4-.5 1.1-.5 1.6V16H9v-.5c0-.5 0-1.2-.5-1.6A6 6 0 0 1 12 3z"/></svg></span><strong>شرح</strong><span class="ai-sub">شرح مبسّط بمثال</span></button>
       </div>
-      <div class="opt-row">
-      <div class="opt">
-        <label for="optCount">عدد أسئلة الكويز</label>
-        <select id="optCount">
-          <option value="5">5 أسئلة</option>
-          <option value="8" selected>8 أسئلة</option>
-          <option value="10">10 أسئلة</option>
-          <option value="15">15 سؤال</option>
-          <option value="20">20 سؤال</option>
-        </select>
-      </div>
-      </div>
+      <p class="plan-line" id="planLine" hidden></p>
       <div class="status" id="status" role="status" aria-live="polite"></div>
       <div class="result" id="result" hidden></div>
       <section class="saved" id="savedWrap" hidden>
@@ -92,7 +81,7 @@
   <section class="about">
     <h2>إزاي بيشتغل</h2>
     <p>بنقرا نص كل مصدر جوه متصفحك: الـPDF بـpdf.js، والصور بموديل رؤية. بعد كده بنبعت نص المصادر المفعّلة لموديل ذكاء اصطناعي على Cloudflare، ويرجعلك ملخص أو كويز أو بطاقات أو شرح بالعربي.</p>
-    <ol class="steps"><li>ضيف مصدر أو أكتر.</li><li>استنى لحد ما يقرا النص (بنوريك عدد الصفحات والحروف).</li><li>اختار ملخص أو كويز أو بطاقات أو شرح.</li></ol>
+    <ol class="steps"><li>ضيف مصدر أو أكتر.</li><li>استنى لحد ما يقرا النص (بنوريك عدد الصفحات والحروف).</li><li>اختار ملخص أو كويز أو بطاقات أو شرح — وبنحدد عدد الأسئلة والبطاقات على حسب حجم الملف وأقسامه.</li></ol>
   </section>
   <section class="faq">
     <h2>أسئلة شائعة</h2>
@@ -120,7 +109,7 @@
   <p class="tiny">الملخص والكويز والبطاقات بيستخدموا Cloudflare Workers AI. تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
 </footer>
 <script src="firebase-config.js?v=1" defer></script>
-<script src="ai.js?v=7" defer></script>
+<script src="ai.js?v=8" defer></script>
 <script src="auth.js?v=1" defer></script>
 </body>
 </html>
