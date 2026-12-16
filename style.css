@@ -151,9 +151,6 @@ select:focus,input[type=text]:focus{border-color:var(--accent);outline:none}
 .faq details[open] summary::after{content:"−"}
 .faq details p{margin:.45rem 0 0;color:var(--muted);font-size:.88rem}
 
-.site-foot{border-top:1px solid var(--line);padding:1.1rem 1rem;color:var(--muted);font-size:.8rem;max-width:760px;margin:0 auto;background:var(--card)}
-.site-foot p{margin:0 0 .3rem}
-.site-foot .tiny{font-size:.75rem}
 
 /* AI studio */
 .studio{display:grid;gap:1rem;margin-top:1rem}
@@ -242,3 +239,21 @@ select:focus,input[type=text]:focus{border-color:var(--accent);outline:none}
   .site-head nav::-webkit-scrollbar{display:none}
   .site-head nav a{padding:.15rem 0}
 }
+
+.foot{border-top:1px solid var(--line);margin-top:1.6rem;background:var(--card)}
+.foot-wrap{max-width:1000px;margin:0 auto;padding:1rem 1rem 1.4rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.2rem}
+.foot-links{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;font-size:.84rem}
+.foot-links a{color:var(--ink);text-decoration:none;padding-bottom:1px;border-bottom:1px solid transparent;transition:color .14s ease,border-color .14s ease}
+.foot-links a:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.foot-copy{margin:0;font-size:.8rem;color:var(--muted)}
+.foot-copy .heart{color:var(--accent)}
+main.doc{max-width:760px;margin:0 auto;padding:1.2rem 1rem 1.8rem}
+main.doc h1{font-size:1.35rem;margin:.3rem 0 .6rem}
+main.doc h2{font-size:1rem;margin:1.5rem 0 .45rem}
+main.doc p,main.doc li{font-size:.92rem;line-height:1.95;color:var(--ink)}
+main.doc ul{padding-inline-start:1.1rem;margin:.35rem 0}
+main.doc li{margin:.3rem 0}
+main.doc a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--accent-soft)}
+main.doc a:hover{border-bottom-color:var(--accent)}
+main.doc .note{background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem .9rem;font-size:.88rem;line-height:1.85}
+@media (max-width:560px){.foot-wrap{flex-direction:column;align-items:flex-start;gap:.55rem}}
