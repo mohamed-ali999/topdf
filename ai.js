@@ -72,6 +72,19 @@
       body.appendChild(nm); body.appendChild(meta);
       li.appendChild(body);
 
+      if (s.state === "ready" && s.text) {
+        var eye = document.createElement("button");
+        eye.type = "button"; eye.className = "ico-btn"; eye.textContent = "👁"; eye.title = "اعرض النص اللي اتقرأ";
+        eye.onclick = function () {
+          var pre = li.querySelector(".src-text");
+          if (pre) { pre.remove(); return; }
+          pre = document.createElement("pre");
+          pre.className = "src-text";
+          pre.textContent = s.text.slice(0, 4000);
+          li.appendChild(pre);
+        };
+        li.appendChild(eye);
+      }
       var del = document.createElement("button");
       del.type = "button"; del.className = "ico-btn"; del.textContent = "✕"; del.title = "شيل المصدر";
       del.onclick = function () { sources = sources.filter(function (x) { return x.id !== s.id; }); renderSources(); };

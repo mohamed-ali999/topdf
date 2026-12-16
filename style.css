@@ -178,3 +178,5 @@ select,input[type=text]{font:inherit;font-size:.92rem;padding:.55rem .65rem;bord
 .result-actions .ai-copy{margin-top:0}
 .ai-pdf{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
 .ai-pdf:hover{background:var(--accent-dark);border-color:var(--accent-dark)}
+.src-item{flex-wrap:wrap}
+.src-text{flex:1 1 100%;margin:.4rem 0 0;padding:.5rem;background:var(--bg);border:1px solid var(--line);border-radius:9px;font-family:inherit;font-size:.78rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;direction:rtl}
