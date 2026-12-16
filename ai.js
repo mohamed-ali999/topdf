@@ -60,7 +60,7 @@
       li.appendChild(cb);
 
       var ic = document.createElement("span"); ic.className = "src-ic";
-      ic.textContent = s.kind === "pdf" ? "📄" : "🖼️";
+      ic.textContent = s.kind === "pdf" ? "PDF" : "صورة";
       li.appendChild(ic);
 
       var body = document.createElement("span"); body.className = "src-body";
@@ -187,17 +187,19 @@
     var la = (s.match(/[A-Za-z]/g) || []).length;
     return ar > la;
   }
-  function joinLine(parts) {
-    // pdf.js already returns items in logical reading order; keep that order and
-    // only decide where a real space belongs from the geometric gap.
-    var rtl = parts.length > 1 && parts[1].x < parts[0].x;
+  function joinLine(parts, rtl) {
+    // Arabic PDFs often store glyph runs in visual order: walk the line in the
+    // line's reading direction, and insert a space only where there is a real gap.
+    parts.sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
     var out = "";
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i], prev = parts[i - 1];
       if (prev) {
         var gap = rtl ? (prev.x - (p.x + p.w)) : (p.x - (prev.x + prev.w));
         var bothLatin = /[A-Za-z0-9]$/.test(prev.s) && /^[A-Za-z0-9]/.test(p.s);
-        if (gap > 1.5 || bothLatin || /\s$/.test(prev.s) || /^\s/.test(p.s)) out += " ";
+        var arPair = /[\u0600-\u06FF]$/.test(prev.s) && /^[\u0600-\u06FF]/.test(p.s);
+        var needSpace = gap > (arPair ? 4.2 : 1.5) || bothLatin || /\s$/.test(prev.s) || /^\s/.test(p.s);
+        if (needSpace) out += " ";
       }
       out += p.s;
     }
@@ -220,7 +222,8 @@
             order.sort(function (a, b) { return b - a; });
             var body = order.map(function (y) {
               var parts = lines[y];
-              return joinLine(parts);
+              var probe = parts.map(function (p) { return p.s; }).join("");
+              return joinLine(parts, isArabicLine(probe));
             }).filter(Boolean).join("\n");
             if (body) { out.push(body); chars += body.length; }
           });

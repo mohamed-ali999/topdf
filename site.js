@@ -36,6 +36,8 @@
       statusEl = document.getElementById("status"),
       resultEl = document.getElementById("result");
   var files = [];
+  var lastOuts = null;
+  var defaultLabel = btn ? btn.textContent : "تحويل";
   var multiple = input.hasAttribute("multiple");
   var maxCount = slug === "merge-pdf" ? 20 : slug === "jpg-to-pdf" ? 20 : 1;
 
@@ -71,6 +73,7 @@
       list.appendChild(li);
     });
     btn.disabled = files.length === 0;
+    if (btn.dataset.state === "download") { btn.textContent = defaultLabel; btn.dataset.state = ""; lastOuts = null; }
     if (files.length === 0) { resultEl.hidden = true; resultEl.innerHTML = ""; say(""); }
   }
 
@@ -118,6 +121,20 @@
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+  function extLabel(name) {
+    var e = extOf(name).replace(".", "");
+    if (e === "jpeg") e = "jpg";
+    return e ? e.toUpperCase() : "الملف";
+  }
+  function downloadAll(outs) {
+    if (!outs || !outs.length) return;
+    if (outs.length === 1) { save(outs[0].blob, outs[0].name); return; }
+    zipLib().then(function (JSZip) {
+      var z = new JSZip();
+      outs.forEach(function (o) { z.file(o.name, o.blob); });
+      return z.generateAsync({ type: "blob" }).then(function (b) { save(b, "top-pdf-files.zip"); });
+    }).catch(function () { outs.forEach(function (o) { save(o.blob, o.name); }); });
   }
   function link(blob, name, label) {
     var a = document.createElement("a"); a.className = "dl"; a.href = URL.createObjectURL(blob); a.download = name;
@@ -357,18 +374,34 @@
       else if (slug === "compress-pdf") job = compressPdf(files[0], (document.getElementById("optLevel") || {}).value);
     } catch (e) { job = Promise.reject(e); }
     job.then(function (outs) {
-      say("خلص ✔", "ok");
+      say("خلص التحويل ✔", "ok");
+      lastOuts = outs || [];
       resultEl.hidden = false;
-      outs.forEach(function (o) {
-        resultEl.appendChild(link(o.blob, o.name, o.name + (o.meta ? " — " + o.meta : "")));
-      });
-      if (outs.length === 1) setTimeout(function () { save(outs[0].blob, outs[0].name); }, 250);
+      resultEl.innerHTML = "";
+      var p = document.createElement("p");
+      p.className = "done-line";
+      var names = lastOuts.map(function (o) { return o.name + (o.meta ? " (" + o.meta + ")" : ""); }).join("، ");
+      p.textContent = (lastOuts.length > 1 ? lastOuts.length + " ملفات جاهزة: " : "الملف جاهز: ") + names;
+      resultEl.appendChild(p);
+      var hint = document.createElement("p");
+      hint.className = "done-hint";
+      hint.textContent = "اضغط زرار التحميل تحت عشان تنزّل الملف.";
+      resultEl.appendChild(hint);
+      var label = lastOuts.length > 1 ? "تحميل الملفات (ZIP)" : "تحميل " + extLabel(lastOuts[0].name);
+      btn.textContent = label;
+      btn.dataset.state = "download";
+      btn.disabled = false;
     }).catch(function (e) {
       var code = (e && e.message) || "upstream_error";
       say(ERRORS[code] || ("حصلت مشكلة: " + code), "err");
-    }).then(function () { btn.disabled = false; });
+      btn.textContent = defaultLabel;
+      btn.dataset.state = "";
+    }).then(function () { if (btn.dataset.state !== "download") btn.disabled = false; });
   }
 
-  btn.addEventListener("click", run);
+  btn.addEventListener("click", function () {
+    if (btn.dataset.state === "download" && lastOuts && lastOuts.length) { downloadAll(lastOuts); return; }
+    run();
+  });
   renderFiles();
 })();
