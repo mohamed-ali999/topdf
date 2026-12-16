@@ -187,8 +187,10 @@
     var la = (s.match(/[A-Za-z]/g) || []).length;
     return ar > la;
   }
-  function joinLine(parts, rtl) {
-    parts.sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
+  function joinLine(parts) {
+    // pdf.js already returns items in logical reading order; keep that order and
+    // only decide where a real space belongs from the geometric gap.
+    var rtl = parts.length > 1 && parts[1].x < parts[0].x;
     var out = "";
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i], prev = parts[i - 1];
@@ -218,8 +220,7 @@
             order.sort(function (a, b) { return b - a; });
             var body = order.map(function (y) {
               var parts = lines[y];
-              var probe = parts.map(function (p) { return p.s; }).join("");
-              return joinLine(parts, isArabicLine(probe));
+              return joinLine(parts);
             }).filter(Boolean).join("\n");
             if (body) { out.push(body); chars += body.length; }
           });
