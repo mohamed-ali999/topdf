@@ -1,0 +1,373 @@
+(function () {
+  "use strict";
+  var WORKER = "https://pdf-tools.max62076207.workers.dev";
+  var MAX_LOCAL = 100 * 1024 * 1024, MAX_ONE = 25 * 1024 * 1024;
+
+  var SERVER = {
+    "word-to-pdf": { ext: [".docx"], to: "pdf" },
+    "powerpoint-to-pdf": { ext: [".pptx"], to: "pdf" },
+    "excel-to-pdf": { ext: [".xlsx"], to: "pdf" },
+    "pdf-to-word": { ext: [".pdf"], to: "docx" },
+    "pdf-to-excel": { ext: [".pdf"], to: "xlsx" },
+    "pdf-to-powerpoint": { ext: [".pdf"], to: "pptx" }
+  };
+
+  var ERRORS = {
+    file_too_large: "الملف أكبر من الحد المسموح (25 ميجا). صغّره وحاول تاني.",
+    unsupported_type: "نوع الملف ده مش مدعوم في الأداة دي.",
+    rate_limited: "جربت كتير في وقت قصير. استنى شوية وحاول تاني.",
+    quota_exhausted: "الحد الشهري للتحويلات خلص. جرب تاني الشهر الجاي.",
+    plan_upgrade_required: "الأداة دي محتاجة خطة أعلى على سيرفر التحويل.",
+    timeout: "التحويل خد وقت أطول من المسموح. جرب ملف أصغر أو أبسط.",
+    upstream_error: "سيرفر التحويل رجع خطأ. جرب تاني بعد شوية.",
+    service_not_configured: "خدمة تحويل Office لسه مش مفعّلة. جرب التحويلات اللي في المتصفح دلوقتي.",
+    network: "مفيش اتصال بسيرفر التحويل. اتأكد من النت وحاول تاني.",
+    bad_file: "الملف تالف أو مش قابل للقراءة.",
+    empty: "اختار ملف الأول."
+  };
+
+  var main = document.querySelector("main.tool");
+  if (!main) return;
+  var slug = main.dataset.tool, mode = main.dataset.mode;
+  var input = document.getElementById("fileInput"),
+      drop = document.getElementById("dropZone"),
+      list = document.getElementById("fileList"),
+      btn = document.getElementById("actionBtn"),
+      statusEl = document.getElementById("status"),
+      resultEl = document.getElementById("result");
+  var files = [];
+  var multiple = input.hasAttribute("multiple");
+  var maxCount = slug === "merge-pdf" ? 20 : slug === "jpg-to-pdf" ? 20 : 1;
+
+  function say(msg, kind) { statusEl.textContent = msg || ""; statusEl.className = "status" + (kind ? " " + kind : ""); }
+  function fmt(b) { if (b < 1024) return b + " بايت"; if (b < 1048576) return (b / 1024).toFixed(0) + " كيلو"; return (b / 1048576).toFixed(1) + " ميجا"; }
+  function extOf(name) { var i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); }
+  function baseName(name) { var i = name.lastIndexOf("."); return i < 0 ? name : name.slice(0, i); }
+
+  function allowed(name) {
+    var e = extOf(name);
+    if (slug === "jpg-to-pdf") return e === ".jpg" || e === ".jpeg" || e === ".png";
+    return input.accept.split(",").some(function (a) { return a.trim().toLowerCase() === e; });
+  }
+
+  function renderFiles() {
+    list.innerHTML = "";
+    list.hidden = files.length === 0;
+    files.forEach(function (f, i) {
+      var li = document.createElement("li");
+      var name = document.createElement("span"); name.className = "fname"; name.textContent = f.name;
+      var size = document.createElement("span"); size.className = "fsize"; size.textContent = fmt(f.size);
+      li.appendChild(name); li.appendChild(size);
+      if (multiple && files.length > 1) {
+        var up = document.createElement("button"); up.className = "ico-btn"; up.type = "button"; up.textContent = "▲"; up.title = "فوق";
+        up.onclick = function () { if (i > 0) { var t = files[i - 1]; files[i - 1] = files[i]; files[i] = t; renderFiles(); } };
+        var dn = document.createElement("button"); dn.className = "ico-btn"; dn.type = "button"; dn.textContent = "▼"; dn.title = "تحت";
+        dn.onclick = function () { if (i < files.length - 1) { var t = files[i + 1]; files[i + 1] = files[i]; files[i] = t; renderFiles(); } };
+        li.appendChild(up); li.appendChild(dn);
+      }
+      var del = document.createElement("button"); del.className = "ico-btn"; del.type = "button"; del.textContent = "✕"; del.title = "شيل";
+      del.onclick = function () { files.splice(i, 1); renderFiles(); };
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+    btn.disabled = files.length === 0;
+    if (files.length === 0) { resultEl.hidden = true; resultEl.innerHTML = ""; say(""); }
+  }
+
+  function addFiles(incoming) {
+    var arr = Array.prototype.slice.call(incoming);
+    for (var i = 0; i < arr.length; i++) {
+      var f = arr[i];
+      if (!allowed(f.name)) { say("الملف «" + f.name + "» مش من النوع المطلوب.", "err"); continue; }
+      if (f.size > MAX_ONE) { say("الملف «" + f.name + "» أكبر من 25 ميجا.", "err"); continue; }
+      if (multiple) { if (files.length >= maxCount) { say("الحد الأقصى " + maxCount + " ملف.", "err"); break; } files.push(f); }
+      else { files = [f]; }
+    }
+    var total = files.reduce(function (s, f) { return s + f.size; }, 0);
+    if (total > MAX_LOCAL) { say("الحجم الكلي أكبر من 100 ميجا.", "err"); }
+    renderFiles();
+  }
+
+  drop.addEventListener("click", function () { input.click(); });
+  drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+  input.addEventListener("change", function () { if (input.files) addFiles(input.files); input.value = ""; });
+
+  var optMode = document.getElementById("optMode"), rangesWrap = document.getElementById("rangesWrap");
+  if (optMode) optMode.addEventListener("change", function () { rangesWrap.hidden = optMode.value !== "ranges"; });
+
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = function () { rej(new Error("load")); };
+      document.head.appendChild(s);
+    });
+  }
+  var pdfjsP = null;
+  function pdfjs() {
+    if (!pdfjsP) pdfjsP = import("./pdf.min.js").then(function (m) {
+      m.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.js"; return m;
+    });
+    return pdfjsP;
+  }
+  function pdfLib() { return window.PDFLib ? Promise.resolve(window.PDFLib) : loadScript("./pdf-lib.min.js").then(function () { return window.PDFLib; }); }
+  function zipLib() { return window.JSZip ? Promise.resolve(window.JSZip) : loadScript("./jszip.min.js").then(function () { return window.JSZip; }); }
+
+  function save(blob, name) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+  function link(blob, name, label) {
+    var a = document.createElement("a"); a.className = "dl"; a.href = URL.createObjectURL(blob); a.download = name;
+    a.innerHTML = "<span>" + label + "</span><span>⤓</span>"; return a;
+  }
+  function readBytes(f) { return f.arrayBuffer().then(function (b) { return new Uint8Array(b); }); }
+
+  function jpgToPdf(items) {
+    return pdfLib().then(function (PDFLib) {
+      var doc = PDFLib.PDFDocument.create();
+      return items.reduce(function (p, f) {
+        return p.then(function () {
+          return readBytes(f).then(function (bytes) {
+            var isPng = extOf(f.name) === ".png";
+            return (isPng ? doc.embedPng(bytes) : doc.embedJpg(bytes)).then(function (img) {
+              var page = doc.addPage([img.width, img.height]);
+              page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+            });
+          });
+        });
+      }, Promise.resolve()).then(function () { return doc.save(); }).then(function (out) {
+        return [{ blob: new Blob([out], { type: "application/pdf" }), name: baseName(items[0].name) + (items.length > 1 ? "-صور" : "") + ".pdf" }];
+      });
+    });
+  }
+
+  function renderPdf(file, opts) {
+    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
+      var lib = r[0], bytes = r[1];
+      return lib.getDocument({ data: bytes }).promise.then(function (doc) {
+        var pages = Math.min(doc.numPages, opts.maxPages || 100);
+        var out = [];
+        var chain = Promise.resolve();
+        for (var i = 1; i <= pages; i++) (function (n) {
+          chain = chain.then(function () {
+            return doc.getPage(n).then(function (page) {
+              var vp = page.getViewport({ scale: opts.scale });
+              var canvas = document.createElement("canvas");
+              canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+              var ctx = canvas.getContext("2d");
+              ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+              return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+                return new Promise(function (res) { canvas.toBlob(function (b) { out.push(b); res(); }, "image/jpeg", opts.quality); });
+              });
+            });
+          });
+          if (i % 5 === 0) say("بتحوّل صفحة " + i + " من " + pages + "…", "busy");
+        })(i);
+        return chain.then(function () { return { blobs: out, pageCount: doc.numPages, pages: pages }; });
+      });
+    });
+  }
+
+  function pdfToJpg(file, quality) {
+    var q = quality === "high" ? { scale: 2, quality: 0.92 } : quality === "low" ? { scale: 1, quality: 0.68 } : { scale: 1.5, quality: 0.82 };
+    q.maxPages = 100;
+    return renderPdf(file, q).then(function (r) {
+      if (r.blobs.length === 1) return [{ blob: r.blobs[0], name: baseName(file.name) + "-صفحة1.jpg" }];
+      return zipLib().then(function (JSZip) {
+        var zip = new JSZip();
+        r.blobs.forEach(function (b, i) { zip.file(baseName(file.name) + "-صفحة" + (i + 1) + ".jpg", b); });
+        return zip.generateAsync({ type: "blob" }).then(function (z) {
+          return [{ blob: z, name: baseName(file.name) + "-صور.zip", meta: r.blobs.length + " صورة" }];
+        });
+      });
+    });
+  }
+
+  function pdfToHtml(file) {
+    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
+      var lib = r[0];
+      return lib.getDocument({ data: r[1] }).promise.then(function (doc) {
+        var pagesHtml = [];
+        var chain = Promise.resolve();
+        var pages = Math.min(doc.numPages, 200);
+        for (var i = 1; i <= pages; i++) (function (n) {
+          chain = chain.then(function () {
+            return doc.getPage(n).then(function (page) { return page.getTextContent(); }).then(function (tc) {
+              var lines = {}, order = [];
+              tc.items.forEach(function (it) {
+                var y = Math.round(it.transform[5] / 3) * 3;
+                if (!lines[y]) { lines[y] = []; order.push(y); }
+                lines[y].push({ x: it.transform[4], s: it.str });
+              });
+              order.sort(function (a, b) { return b - a; });
+              var body = order.map(function (y) {
+                var t = lines[y].sort(function (a, b) { return a.x - b.x; }).map(function (o) { return o.s; }).join(" ").replace(/\s+/g, " ").trim();
+                return t ? "<p>" + t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>" : "";
+              }).join("\n");
+              pagesHtml.push('<section class="pdf-page" dir="auto"><h2>صفحة ' + n + "</h2>\n" + body + "</section>");
+            });
+          });
+        })(i);
+        return chain.then(function () {
+          var doc2 = "<!doctype html>\n<html lang=\"ar\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" +
+            baseName(file.name) + "</title>\n<style>body{font-family:system-ui,Tahoma,Arial,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.9;color:#111}" +
+            ".pdf-page{border-bottom:1px solid #e5e7eb;padding-bottom:1rem;margin-bottom:1.4rem}.pdf-page h2{font-size:.8rem;color:#6b7280;font-weight:600}</style>\n</head>\n<body>\n<h1>" +
+            baseName(file.name) + "</h1>\n" + pagesHtml.join("\n") + "\n</body>\n</html>";
+          return [{ blob: new Blob([doc2], { type: "text/html;charset=utf-8" }), name: baseName(file.name) + ".html", meta: pages + " صفحة" }];
+        });
+      });
+    });
+  }
+
+  function mergePdf(items) {
+    return Promise.all([pdfLib()].concat(items.map(readBytes))).then(function (r) {
+      var PDFLib = r[0], bufs = r.slice(1);
+      return PDFLib.PDFDocument.create().then(function (out) {
+        return bufs.reduce(function (p, bytes) {
+          return p.then(function () {
+            return PDFLib.PDFDocument.load(bytes).then(function (src) {
+              return out.copyPages(src, src.getPageIndices()).then(function (pages) { pages.forEach(function (pg) { out.addPage(pg); }); });
+            });
+          });
+        }, Promise.resolve()).then(function () { return out.save(); }).then(function (b) {
+          return [{ blob: new Blob([b], { type: "application/pdf" }), name: "مدموج.pdf" }];
+        });
+      });
+    });
+  }
+
+  function parseRanges(txt, total) {
+    var out = [];
+    txt.split(/[،,]/).forEach(function (part) {
+      part = part.trim(); if (!part) return;
+      var m = part.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (m) { var a = +m[1], b = +m[2]; if (a > b) { var t = a; a = b; b = t; } out.push([Math.max(1, a), Math.min(total, b)]); }
+      else if (/^\d+$/.test(part)) out.push([+part, +part]);
+    });
+    return out.filter(function (r) { return r[0] <= total && r[1] >= 1; });
+  }
+
+  function splitPdf(file, mode, rangesTxt) {
+    return Promise.all([pdfLib(), readBytes(file)]).then(function (r) {
+      var PDFLib = r[0], bytes = r[1];
+      return PDFLib.PDFDocument.load(bytes).then(function (src) {
+        var total = src.getPageCount();
+        var groups;
+        if (mode === "ranges") {
+          groups = parseRanges(rangesTxt || "", total);
+          if (!groups.length) throw new Error("ranges");
+        } else {
+          groups = []; for (var i = 1; i <= total; i++) groups.push([i, i]);
+        }
+        var outs = [];
+        return groups.reduce(function (p, g) {
+          return p.then(function () {
+            return PDFLib.PDFDocument.create().then(function (doc) {
+              var idx = []; for (var n = g[0]; n <= g[1]; n++) idx.push(n - 1);
+              return doc.copyPages(src, idx).then(function (pages) {
+                pages.forEach(function (pg) { doc.addPage(pg); });
+                return doc.save().then(function (b) {
+                  outs.push({ blob: new Blob([b], { type: "application/pdf" }), name: baseName(file.name) + "-" + (g[0] === g[1] ? "صفحة" + g[0] : g[0] + "-" + g[1]) + ".pdf" });
+                });
+              });
+            });
+          });
+        }, Promise.resolve()).then(function () { return outs; });
+      });
+    });
+  }
+
+  function compressPdf(file, level) {
+    return Promise.all([pdfLib(), readBytes(file)]).then(function (r) {
+      var PDFLib = r[0], bytes = r[1];
+      if (level === "light") {
+        return PDFLib.PDFDocument.load(bytes).then(function (doc) {
+          return doc.save({ useObjectStreams: true }).then(function (out) {
+            if (out.byteLength < bytes.byteLength * 0.97) {
+              return [{ blob: new Blob([out], { type: "application/pdf" }), name: baseName(file.name) + "-مضغوط.pdf", meta: "من " + fmt(bytes.byteLength) + " لـ " + fmt(out.byteLength) }];
+            }
+            return [{ blob: new Blob([bytes], { type: "application/pdf" }), name: file.name, meta: "الملف أصغر بالفعل — نزّلناه زي ما هو (" + fmt(bytes.byteLength) + ")" }];
+          });
+        });
+      }
+      var scale = level === "strong" ? 0.95 : 1.35, quality = level === "strong" ? 0.45 : 0.62;
+      return renderPdf(file, { scale: scale, quality: quality, maxPages: 100 }).then(function (r2) {
+        return PDFLib.PDFDocument.create().then(function (doc) {
+          return r2.blobs.reduce(function (p, b) {
+            return p.then(function () { return b.arrayBuffer().then(function (ab) { return doc.embedJpg(new Uint8Array(ab)); }).then(function (img) { var pg = doc.addPage([img.width, img.height]); pg.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height }); }); });
+          }, Promise.resolve()).then(function () { return doc.save(); }).then(function (out) {
+            if (out.byteLength >= bytes.byteLength) {
+              return [{ blob: new Blob([bytes], { type: "application/pdf" }), name: file.name, meta: "مقدرناش نصغّر أكتر — نزّلنا الملف الأصلي (" + fmt(bytes.byteLength) + ")" }];
+            }
+            return [{ blob: new Blob([out], { type: "application/pdf" }), name: baseName(file.name) + "-مضغوط.pdf", meta: "من " + fmt(bytes.byteLength) + " لـ " + fmt(out.byteLength) }];
+          });
+        });
+      });
+    });
+  }
+
+  function convertOnServer(file) {
+    var cfg = SERVER[slug];
+    var fd = new FormData();
+    fd.append("file", file, file.name);
+    fd.append("to", cfg.to);
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 90000);
+    return fetch(WORKER + "/convert", { method: "POST", body: fd, signal: ctrl.signal })
+      .then(function (res) {
+        clearTimeout(timer);
+        var ct = res.headers.get("content-type") || "";
+        if (!res.ok || ct.indexOf("application/json") >= 0) {
+          return res.json().catch(function () { return { error: { code: "upstream_error" } }; }).then(function (j) {
+            var code = (j && j.error && j.error.code) || "upstream_error";
+            if (res.status === 429) code = "rate_limited";
+            if (res.status === 503) code = code === "service_not_configured" ? code : "service_not_configured";
+            throw new Error(code);
+          });
+        }
+        return res.blob().then(function (blob) {
+          return [{ blob: blob, name: baseName(file.name) + "." + cfg.to }];
+        });
+      })
+      .catch(function (e) {
+        clearTimeout(timer);
+        if (e.name === "AbortError") throw new Error("timeout");
+        if (e instanceof TypeError) throw new Error("network");
+        throw e;
+      });
+  }
+
+  function run() {
+    if (!files.length) { say(ERRORS.empty, "err"); return; }
+    btn.disabled = true;
+    resultEl.hidden = true; resultEl.innerHTML = "";
+    say("بنشتغل على الملف…", "busy");
+    var job;
+    try {
+      if (mode === "server") job = convertOnServer(files[0]);
+      else if (slug === "jpg-to-pdf") job = jpgToPdf(files);
+      else if (slug === "pdf-to-jpg") job = pdfToJpg(files[0], (document.getElementById("optQuality") || {}).value);
+      else if (slug === "pdf-to-html") job = pdfToHtml(files[0]);
+      else if (slug === "merge-pdf") job = mergePdf(files);
+      else if (slug === "split-pdf") job = splitPdf(files[0], (document.getElementById("optMode") || {}).value, (document.getElementById("optRanges") || {}).value);
+      else if (slug === "compress-pdf") job = compressPdf(files[0], (document.getElementById("optLevel") || {}).value);
+    } catch (e) { job = Promise.reject(e); }
+    job.then(function (outs) {
+      say("خلص ✔", "ok");
+      resultEl.hidden = false;
+      outs.forEach(function (o) {
+        resultEl.appendChild(link(o.blob, o.name, o.name + (o.meta ? " — " + o.meta : "")));
+      });
+      if (outs.length === 1) setTimeout(function () { save(outs[0].blob, outs[0].name); }, 250);
+    }).catch(function (e) {
+      var code = (e && e.message) || "upstream_error";
+      say(ERRORS[code] || ("حصلت مشكلة: " + code), "err");
+    }).then(function () { btn.disabled = false; });
+  }
+
+  btn.addEventListener("click", run);
+  renderFiles();
+})();

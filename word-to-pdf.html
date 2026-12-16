@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تحويل Word إلى PDF — ToPdf</title>
+<meta name="description" content="حوّل ملفات Word إلى PDF أونلاين بالعربي. التنسيق والصور والجداول بتفضل زي ما هي، والملف بيتمسح من السيرفر بعد التحويل.">
+<link rel="canonical" href="https://mohamed-ali999.github.io/topdf/word-to-pdf.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="تحويل Word إلى PDF — ToPdf">
+<meta property="og:description" content="حوّل ملفات Word إلى PDF أونلاين بالعربي. التنسيق والصور والجداول بتفضل زي ما هي، والملف بيتمسح من السيرفر بعد التحويل.">
+<meta property="og:url" content="https://mohamed-ali999.github.io/topdf/word-to-pdf.html">
+<meta property="og:locale" content="ar_AR">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "تحويل Word إلى PDF", "url": "https://mohamed-ali999.github.io/topdf/word-to-pdf.html", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web", "inLanguage": "ar", "description": "حوّل ملفات Word إلى PDF أونلاين بالعربي. التنسيق والصور والجداول بتفضل زي ما هي، والملف بيتمسح من السيرفر بعد التحويل.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}, "isPartOf": {"@type": "WebSite", "name": "ToPdf", "url": "https://mohamed-ali999.github.io/topdf/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://mohamed-ali999.github.io/topdf/"}, {"@type": "ListItem", "position": 2, "name": "تحويل Word إلى PDF", "item": "https://mohamed-ali999.github.io/topdf/word-to-pdf.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "بيدعم صيغة .doc القديمة؟", "acceptedAnswer": {"@type": "Answer", "text": "لأ، الصيغة المدعومة هي .docx. لو عندك ملف .doc افتحه في Word واعمله Save As بصيغة .docx الأول."}}, {"@type": "Question", "name": "الملف بيتخزن عندكم؟", "acceptedAnswer": {"@type": "Answer", "text": "لأ. الملف بيتعالج ويتمسح تلقائيًا بعد دقايق من انتهاء التحويل."}}, {"@type": "Question", "name": "الخطوط العربية بتطلع صح؟", "acceptedAnswer": {"@type": "Answer", "text": "أيوه، الخطوط بتتحول مع الملف فبتطلع زي ما هي."}}]}]}</script>
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="index.html" aria-label="ToPdf">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>
+    <span>ToPdf</span>
+  </a>
+  <nav aria-label="روابط">
+    <a href="index.html#to-pdf">إلى PDF</a>
+    <a href="index.html#from-pdf">من PDF</a>
+    <a href="index.html#pdf-tools">أدوات PDF</a>
+  </nav>
+</header>
+<main class="tool" data-tool="word-to-pdf" data-mode="server">
+  <nav class="crumbs" aria-label="مسار"><a href="index.html">الرئيسية</a> <span>/</span> <span>تحويل Word إلى PDF</span></nav>
+  <h1>تحويل Word إلى PDF</h1>
+  <p class="lead">حوّل ملف Word (.docx) لـ PDF بنفس التنسيق.</p>
+  <section class="app-card">
+    <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="اختار ملف">
+      <div class="drop-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></div>
+      <strong>اختار ملف أو اسحبه هنا</strong>
+      <span class="hint"></span>
+      <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"  hidden>
+    </div>
+    <ul class="files" id="fileList" hidden></ul>
+    <div class="opts" id="toolOptions"></div>
+    <button class="cta" id="actionBtn" disabled>حوّل لـ PDF</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="result" id="result" hidden></div>
+    <p class="privacy-line server">☁️ الملف بيتبعت لسيرفرنا للتحويل وبيتمسح تلقائيًا بعد دقايق.</p>
+  </section>
+  <section class="about">
+    <h2>إزاي بيشتغل</h2>
+    <p>ارفع ملف Word بصيغة .docx وطلّعه PDF جاهز للمشاركة أو الطباعة، بنفس الخطوط والصور والجداول. التحويل بيتم على سيرفرنا لأن المتصفح لوحده مبيقدرش يقرا ملفات Word، والملف بيتمسح بعد دقايق من انتهاء التحويل.</p>
+    <ol class="steps"><li>اختار ملف .docx من جهازك.</li><li>اضغط «حوّل لـ PDF».</li><li>استنى ثواني ونزّل ملف PDF.</li></ol>
+  </section>
+  <section class="faq">
+    <h2>أسئلة شائعة</h2>
+    <details><summary>بيدعم صيغة .doc القديمة؟</summary><p>لأ، الصيغة المدعومة هي .docx. لو عندك ملف .doc افتحه في Word واعمله Save As بصيغة .docx الأول.</p></details><details><summary>الملف بيتخزن عندكم؟</summary><p>لأ. الملف بيتعالج ويتمسح تلقائيًا بعد دقايق من انتهاء التحويل.</p></details><details><summary>الخطوط العربية بتطلع صح؟</summary><p>أيوه، الخطوط بتتحول مع الملف فبتطلع زي ما هي.</p></details>
+  </section>
+  <section class="related">
+    <h2>أدوات تانية</h2>
+    <div class="cards"><a class="card" href="powerpoint-to-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg></span>
+  <span class="card-body"><strong>تحويل PowerPoint إلى PDF</strong><span class="line">حوّل عرض PowerPoint (.pptx) لـ PDF بكل الشرائح.</span></span>
+</a><a class="card" href="excel-to-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg></span>
+  <span class="card-body"><strong>تحويل Excel إلى PDF</strong><span class="line">حوّل ملف Excel (.xlsx) لـ PDF بالجداول كاملة.</span></span>
+</a><a class="card" href="pdf-to-word.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+  <span class="card-body"><strong>تحويل PDF إلى Word</strong><span class="line">حوّل الـ PDF لملف Word (.docx) تقدر تعدّل فيه.</span></span>
+</a></div>
+  </section>
+</main>
+<footer class="site-foot">
+  <p>ToPdf — أدوات تحويل ملفات عربية شغالة في المتصفح. الملفات المحلية مش بتطلع من جهازك.</p>
+  <p class="tiny">تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

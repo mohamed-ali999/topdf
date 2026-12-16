@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تحويل PDF إلى JPG — ToPdf</title>
+<meta name="description" content="حوّل صفحات PDF لصور JPG في متصفحك مجانًا. جودة قابلة للاختيار، وتنزيل كل الصفحات في ملف مضغوط، والملف مش بيتبعت لأي سيرفر.">
+<link rel="canonical" href="https://mohamed-ali999.github.io/topdf/pdf-to-jpg.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="تحويل PDF إلى JPG — ToPdf">
+<meta property="og:description" content="حوّل صفحات PDF لصور JPG في متصفحك مجانًا. جودة قابلة للاختيار، وتنزيل كل الصفحات في ملف مضغوط، والملف مش بيتبعت لأي سيرفر.">
+<meta property="og:url" content="https://mohamed-ali999.github.io/topdf/pdf-to-jpg.html">
+<meta property="og:locale" content="ar_AR">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "تحويل PDF إلى JPG", "url": "https://mohamed-ali999.github.io/topdf/pdf-to-jpg.html", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web", "inLanguage": "ar", "description": "حوّل صفحات PDF لصور JPG في متصفحك مجانًا. جودة قابلة للاختيار، وتنزيل كل الصفحات في ملف مضغوط، والملف مش بيتبعت لأي سيرفر.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}, "isPartOf": {"@type": "WebSite", "name": "ToPdf", "url": "https://mohamed-ali999.github.io/topdf/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://mohamed-ali999.github.io/topdf/"}, {"@type": "ListItem", "position": 2, "name": "تحويل PDF إلى JPG", "item": "https://mohamed-ali999.github.io/topdf/pdf-to-jpg.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "الملف بيترفع على سيرفر؟", "acceptedAnswer": {"@type": "Answer", "text": "لأ، التحويل بيتم في متصفحك بالكامل."}}, {"@type": "Question", "name": "أقدر أنزّل كل الصور مرة واحدة؟", "acceptedAnswer": {"@type": "Answer", "text": "أيوه، لو الملف أكتر من صفحة بيتعملك ملف ZIP فيه كل الصور."}}, {"@type": "Question", "name": "فيه حد أقصى للصفحات؟", "acceptedAnswer": {"@type": "Answer", "text": "بنحدد 100 صفحة في المرة، عشان المتصفح ميتعلقش."}}]}]}</script>
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="index.html" aria-label="ToPdf">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>
+    <span>ToPdf</span>
+  </a>
+  <nav aria-label="روابط">
+    <a href="index.html#to-pdf">إلى PDF</a>
+    <a href="index.html#from-pdf">من PDF</a>
+    <a href="index.html#pdf-tools">أدوات PDF</a>
+  </nav>
+</header>
+<main class="tool" data-tool="pdf-to-jpg" data-mode="local">
+  <nav class="crumbs" aria-label="مسار"><a href="index.html">الرئيسية</a> <span>/</span> <span>تحويل PDF إلى JPG</span></nav>
+  <h1>تحويل PDF إلى JPG</h1>
+  <p class="lead">حوّل كل صفحة في الـ PDF لصورة JPG بجودة تختارها.</p>
+  <section class="app-card">
+    <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="اختار ملف">
+      <div class="drop-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg></div>
+      <strong>اختار ملف أو اسحبه هنا</strong>
+      <span class="hint"></span>
+      <input type="file" id="fileInput" accept=".pdf,application/pdf"  hidden>
+    </div>
+    <ul class="files" id="fileList" hidden></ul>
+    <div class="opts" id="toolOptions"><div class="opt"><label for="optQuality">جودة الصورة</label>
+<select id="optQuality"><option value="high">عالية (أكبر حجم)</option><option value="medium" selected>متوسطة</option><option value="low">منخفضة (أصغر حجم)</option></select></div></div>
+    <button class="cta" id="actionBtn" disabled>حوّل لصور</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="result" id="result" hidden></div>
+    <p class="privacy-line">🔒 ملفك بيتعالج جوه متصفحك ومش بيتبعت لأي سيرفر.</p>
+  </section>
+  <section class="about">
+    <h2>إزاي بيشتغل</h2>
+    <p>كل صفحة في ملف PDF بتتحول لصورة JPG. اختار الجودة، ونزّل الصور واحدة واحدة أو كلها في ملف ZIP. التحويل بيتم جوه متصفحك، والملف مش بيطلع من جهازك.</p>
+    <ol class="steps"><li>اختار ملف PDF.</li><li>اختار جودة الصور.</li><li>اضغط «حوّل لصور» ونزّل الصور.</li></ol>
+  </section>
+  <section class="faq">
+    <h2>أسئلة شائعة</h2>
+    <details><summary>الملف بيترفع على سيرفر؟</summary><p>لأ، التحويل بيتم في متصفحك بالكامل.</p></details><details><summary>أقدر أنزّل كل الصور مرة واحدة؟</summary><p>أيوه، لو الملف أكتر من صفحة بيتعملك ملف ZIP فيه كل الصور.</p></details><details><summary>فيه حد أقصى للصفحات؟</summary><p>بنحدد 100 صفحة في المرة، عشان المتصفح ميتعلقش.</p></details>
+  </section>
+  <section class="related">
+    <h2>أدوات تانية</h2>
+    <div class="cards"><a class="card" href="jpg-to-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg></span>
+  <span class="card-body"><strong>تحويل JPG إلى PDF</strong><span class="line">حوّل صور JPG أو PNG لملف PDF واحد بترتيب تختاره.</span></span>
+</a><a class="card" href="pdf-to-html.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg></span>
+  <span class="card-body"><strong>تحويل PDF إلى HTML</strong><span class="line">حوّل نص الـ PDF لصفحة HTML تقدر تعرضها في أي متصفح.</span></span>
+</a><a class="card" href="split-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h6M4 12h4M4 18h6"/><path d="M14 5l6 7-6 7"/></svg></span>
+  <span class="card-body"><strong>تقسيم PDF</strong><span class="line">قسّم الـ PDF لملفات أصغر: كل صفحة لوحدها أو نطاق تختاره.</span></span>
+</a></div>
+  </section>
+</main>
+<footer class="site-foot">
+  <p>ToPdf — أدوات تحويل ملفات عربية شغالة في المتصفح. الملفات المحلية مش بتطلع من جهازك.</p>
+  <p class="tiny">تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تقسيم PDF — ToPdf</title>
+<meta name="description" content="قسّم ملف PDF إلى ملفات منفصلة في متصفحك. كل صفحة لوحدها أو نطاقات تختارها، والملف مش بيتبعت لأي سيرفر.">
+<link rel="canonical" href="https://mohamed-ali999.github.io/topdf/split-pdf.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="تقسيم PDF — ToPdf">
+<meta property="og:description" content="قسّم ملف PDF إلى ملفات منفصلة في متصفحك. كل صفحة لوحدها أو نطاقات تختارها، والملف مش بيتبعت لأي سيرفر.">
+<meta property="og:url" content="https://mohamed-ali999.github.io/topdf/split-pdf.html">
+<meta property="og:locale" content="ar_AR">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="/topdf/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "تقسيم PDF", "url": "https://mohamed-ali999.github.io/topdf/split-pdf.html", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web", "inLanguage": "ar", "description": "قسّم ملف PDF إلى ملفات منفصلة في متصفحك. كل صفحة لوحدها أو نطاقات تختارها، والملف مش بيتبعت لأي سيرفر.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EGP"}, "isPartOf": {"@type": "WebSite", "name": "ToPdf", "url": "https://mohamed-ali999.github.io/topdf/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://mohamed-ali999.github.io/topdf/"}, {"@type": "ListItem", "position": 2, "name": "تقسيم PDF", "item": "https://mohamed-ali999.github.io/topdf/split-pdf.html"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "إزاي أكتب النطاقات؟", "acceptedAnswer": {"@type": "Answer", "text": "زي كده: 1-3, 5, 7-9. كل جزء بينهم بيطلع ملف لوحده."}}, {"@type": "Question", "name": "الملف الكبير؟", "acceptedAnswer": {"@type": "Answer", "text": "بيشتغل مع الملفات الكبيرة، والحد الفعلي بيرجع لذاكرة جهازك."}}, {"@type": "Question", "name": "بيغيّر جودة الصفحات؟", "acceptedAnswer": {"@type": "Answer", "text": "لأ، الصفحات بتتنقل زي ما هي."}}]}]}</script>
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="index.html" aria-label="ToPdf">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/></svg>
+    <span>ToPdf</span>
+  </a>
+  <nav aria-label="روابط">
+    <a href="index.html#to-pdf">إلى PDF</a>
+    <a href="index.html#from-pdf">من PDF</a>
+    <a href="index.html#pdf-tools">أدوات PDF</a>
+  </nav>
+</header>
+<main class="tool" data-tool="split-pdf" data-mode="local">
+  <nav class="crumbs" aria-label="مسار"><a href="index.html">الرئيسية</a> <span>/</span> <span>تقسيم PDF</span></nav>
+  <h1>تقسيم PDF</h1>
+  <p class="lead">قسّم الـ PDF لملفات أصغر: كل صفحة لوحدها أو نطاق تختاره.</p>
+  <section class="app-card">
+    <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="اختار ملف">
+      <div class="drop-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h6M4 12h4M4 18h6"/><path d="M14 5l6 7-6 7"/></svg></div>
+      <strong>اختار ملف أو اسحبه هنا</strong>
+      <span class="hint"></span>
+      <input type="file" id="fileInput" accept=".pdf,application/pdf"  hidden>
+    </div>
+    <ul class="files" id="fileList" hidden></ul>
+    <div class="opts" id="toolOptions"><div class="opt"><label for="optMode">طريقة التقسيم</label>
+<select id="optMode"><option value="each" selected>كل صفحة لوحدها</option><option value="ranges">نطاقات أكتبها</option></select></div>
+<div class="opt" id="rangesWrap" hidden><label for="optRanges">النطاقات (مثال: 1-3, 5, 7-9)</label><input id="optRanges" type="text" inputmode="numeric" placeholder="1-3, 5, 7-9"></div></div>
+    <button class="cta" id="actionBtn" disabled>قسّم الملف</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="result" id="result" hidden></div>
+    <p class="privacy-line">🔒 ملفك بيتعالج جوه متصفحك ومش بيتبعت لأي سيرفر.</p>
+  </section>
+  <section class="about">
+    <h2>إزاي بيشتغل</h2>
+    <p>تقدر تقسّم الملف لملف لكل صفحة، أو تحدد نطاقات زي 1-3 و7-9 وكل نطاق يطلع ملف لوحده. كله بيتم جوه متصفحك.</p>
+    <ol class="steps"><li>اختار ملف PDF.</li><li>اختار «كل صفحة لوحدها» أو اكتب النطاقات.</li><li>اضغط «قسّم الملف» ونزّل الملفات (أو ملف ZIP).</li></ol>
+  </section>
+  <section class="faq">
+    <h2>أسئلة شائعة</h2>
+    <details><summary>إزاي أكتب النطاقات؟</summary><p>زي كده: 1-3, 5, 7-9. كل جزء بينهم بيطلع ملف لوحده.</p></details><details><summary>الملف الكبير؟</summary><p>بيشتغل مع الملفات الكبيرة، والحد الفعلي بيرجع لذاكرة جهازك.</p></details><details><summary>بيغيّر جودة الصفحات؟</summary><p>لأ، الصفحات بتتنقل زي ما هي.</p></details>
+  </section>
+  <section class="related">
+    <h2>أدوات تانية</h2>
+    <div class="cards"><a class="card" href="pdf-to-jpg.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg></span>
+  <span class="card-body"><strong>تحويل PDF إلى صور JPG</strong><span class="line">حوّل كل صفحة في الـ PDF لصورة JPG بجودة تختارها.</span></span>
+</a><a class="card" href="merge-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v6a4 4 0 0 0 4 4h5"/><path d="M8 21v-6a4 4 0 0 1 4-4h5"/><path d="M14 10l3 3-3 3"/></svg></span>
+  <span class="card-body"><strong>دمج ملفات PDF</strong><span class="line">اجمع أكتر من ملف PDF في ملف واحد بترتيب تختاره.</span></span>
+</a><a class="card" href="compress-pdf.html">
+  <span class="card-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></span>
+  <span class="card-body"><strong>ضغط PDF</strong><span class="line">صغّر حجم الـ PDF عشان يتبعت أو يترفع بسهولة.</span></span>
+</a></div>
+  </section>
+</main>
+<footer class="site-foot">
+  <p>ToPdf — أدوات تحويل ملفات عربية شغالة في المتصفح. الملفات المحلية مش بتطلع من جهازك.</p>
+  <p class="tiny">تحويلات Office بتحصل على سيرفرنا وبتتمسح تلقائيًا بعد دقايق. الموقع بيستخدم مكتبات مفتوحة المصدر: pdf-lib وpdf.js.</p>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>
