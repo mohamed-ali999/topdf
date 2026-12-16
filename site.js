@@ -23,7 +23,9 @@
     service_not_configured: "خدمة تحويل Office لسه مش مفعّلة. جرب التحويلات اللي في المتصفح دلوقتي.",
     network: "مفيش اتصال بسيرفر التحويل. اتأكد من النت وحاول تاني.",
     bad_file: "الملف تالف أو مش قابل للقراءة.",
-    empty: "اختار ملف الأول."
+    empty: "اختار ملف الأول.",
+    empty_file: "الملف مفيهوش نص نقدر نحوّله. لو الملف صور ممسوحة، ارفعه في استوديو الذكاء الاصطناعي.",
+    conv_failed: "مقدرناش نقرا الملف ده. اتأكد إنه ملف Office سليم (مش نسخة قديمة .doc أو .xls)."
   };
 
   var main = document.querySelector("main.tool");
@@ -348,6 +350,17 @@
     });
   }
 
+  function convertOfficeLocal(file) {
+    return loadScript("./office.js?v=1").then(function () {
+      if (!window.OfficePdf) throw new Error("conv_failed");
+      return window.OfficePdf.toPdf(file);
+    }).catch(function (e) {
+      var code = (e && e.message) || "conv_failed";
+      if (code === "empty_file" || code === "unsupported_type" || code === "conv_failed") throw new Error(code);
+      throw new Error("conv_failed");
+    });
+  }
+
   function convertOnServer(file) {
     var cfg = SERVER[slug];
     var fd = new FormData();
@@ -386,7 +399,11 @@
     say("بنشتغل على الملف…", "busy");
     var job;
     try {
-      if (mode === "server") job = convertOnServer(files[0]);
+      if (mode === "server") {
+        var nm = (files[0].name || "").toLowerCase();
+        if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") job = convertOfficeLocal(files[0]);
+        else job = convertOnServer(files[0]);
+      }
       else if (slug === "jpg-to-pdf") job = jpgToPdf(files);
       else if (slug === "pdf-to-jpg") job = pdfToJpg(files[0], (document.getElementById("optQuality") || {}).value);
       else if (slug === "pdf-to-html") job = pdfToHtml(files[0]);
