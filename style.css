@@ -180,3 +180,9 @@ select,input[type=text]{font:inherit;font-size:.88rem;padding:.45rem .55rem;bord
   .brand-name{font-size:.9rem}
   .brand .mark{width:17px;height:17px}
 }
+.brand{align-items:center;gap:.45rem}
+.brand .mark{width:24px;height:24px;color:var(--accent);flex:0 0 auto}
+.logotype{display:flex;flex-direction:column;line-height:1}
+.logotype .lt-1{font-size:1rem;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.logotype .lt-2{font-size:.55rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--accent);margin-top:.15rem}
+@media (max-width:400px){.brand .mark{width:21px;height:21px}.logotype .lt-1{font-size:.95rem}.logotype .lt-2{font-size:.5rem;letter-spacing:.16em}}
