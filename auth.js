@@ -39,17 +39,56 @@
     return state.mods;
   }
 
+  function authNote(text) {
+    var b = document.querySelector(".auth-btn");
+    if (!b) return;
+    b.disabled = false;
+    b.textContent = text;
+    clearTimeout(state.noteTimer);
+    state.noteTimer = setTimeout(function () {
+      if (!state.user && b) b.textContent = "تسجيل الدخول";
+    }, 7000);
+  }
+
   async function doSignIn() {
     var b = document.querySelector(".auth-btn");
+    var settled = false;
+    var guard = null;
     try {
       var m = await loadSDK();
       var provider = new m.authMod.GoogleAuthProvider();
       if (b) { b.disabled = true; b.textContent = "بنسجل…"; }
-      await m.authMod.signInWithPopup(state.auth, provider);
+      /* a blocked popup can leave the sign-in promise hanging forever, so never
+         let the button sit on "بنسجل…": give up after 25s with a way back */
+      guard = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        authNote("جوجل مفتحش — دوس تاني");
+      }, 25000);
+      try {
+        await m.authMod.signInWithPopup(state.auth, provider);
+        settled = true;
+      } catch (e) {
+        var code = (e && (e.code || "")) || "";
+        settled = true;
+        if (/popup-blocked|popup-closed-by-user|cancelled-popup-request|operation-not-supported|web-storage-unsupported/.test(code)) {
+          /* the browser refused the popup: go through a full-page redirect instead */
+          try {
+            await m.authMod.signInWithRedirect(state.auth, provider);
+            return;
+          } catch (e2) { code = (e2 && (e2.code || "")) || code; }
+        }
+        state.lastError = code || "unknown";
+        authNote(/popup-blocked|popup-closed-by-user|cancelled/.test(code) ? "جوجل اتحجب — دوس تاني" : "تعذر تسجيل الدخول — جرب تاني");
+        return;
+      } finally {
+        clearTimeout(guard);
+      }
+      if (!state.user) authNote("تم الدخول");
     } catch (e) {
-      if (b) { b.disabled = false; b.textContent = "تسجيل الدخول"; }
-      // Stay quiet in the UI: the site works with no account. Keep the code for diagnostics.
+      clearTimeout(guard);
       state.lastError = (e && (e.code || e.message)) || "unknown";
+      authNote("تعذر تسجيل الدخول — جرب تاني");
     }
   }
 
@@ -131,6 +170,11 @@
   mount();
 
   loadSDK().then(function (m) {
+    try {
+      if (m.authMod && typeof m.authMod.getRedirectResult === "function") {
+        m.authMod.getRedirectResult(state.auth).catch(function () {});
+      }
+    } catch (e) {}
     m.authMod.onAuthStateChanged(state.auth, function (u) {
       state.user = u;
       paintUser();

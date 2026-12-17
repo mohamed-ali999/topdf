@@ -176,8 +176,13 @@
           return readBytes(f).then(function (bytes) {
             var isPng = extOf(f.name) === ".png";
             return (isPng ? doc.embedPng(bytes) : doc.embedJpg(bytes)).then(function (img) {
-              var page = doc.addPage([img.width, img.height]);
-              page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+              /* every page is A4, with the photo fitted inside the margins */
+              var A4W = 595.28, A4H = 841.89, pad = 18;
+              var page = doc.addPage([A4W, A4H]);
+              var maxW = A4W - pad * 2, maxH = A4H - pad * 2;
+              var k = Math.min(maxW / img.width, maxH / img.height, 1);
+              var w = img.width * k, h = img.height * k;
+              page.drawImage(img, { x: (A4W - w) / 2, y: (A4H - h) / 2, width: w, height: h });
             });
           });
         });
@@ -365,9 +370,11 @@
   }
 
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=2").then(function () {
+    return loadScript("./office-write.js?v=3").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
-      return kind === "docx" ? window.OfficeWrite.toDocx(file) : window.OfficeWrite.toXlsx(file);
+      if (kind === "docx") return window.OfficeWrite.toDocx(file);
+      if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);
+      return window.OfficeWrite.toPptx(file);
     }).catch(function (e) {
       var code = (e && e.message) || "conv_failed";
       if (code === "empty_file" || code === "bad_file") throw new Error(code);
@@ -426,6 +433,7 @@
         }
         else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
         else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
+        else if (slug === "pdf-to-powerpoint") job = convertPdfToOffice(files[0], "pptx");
         else job = convertOnServer(files[0]);
       }
       else if (slug === "jpg-to-pdf") job = jpgToPdf(files);
