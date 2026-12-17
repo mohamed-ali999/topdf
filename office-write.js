@@ -606,10 +606,12 @@
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
     '<borders count="1"><border/></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="2">' +
+    '<cellXfs count="3">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
-    '<alignment wrapText="1" vertical="top"/></xf>' +
+    '<alignment horizontal="right" wrapText="1" vertical="top" readingOrder="2"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
+    '<alignment horizontal="left" wrapText="1" vertical="top" readingOrder="1"/></xf>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
@@ -624,7 +626,7 @@
      each side, otherwise the cell renderer flips them */
   function markNumbers(text) {
     if (!ARABIC_LETTER_RE.test(text)) return text;
-    return text.replace(/([0-9\u0660-\u0669][0-9\u0660-\u0669.,\/:]*[%\u066A]?)/g, "\u200E$1\u200E");
+    return text.replace(/([0-9][0-9.,\/:]*[%]?)/g, "\u200E$1\u200E");
   }
 
   function toXlsx(file) {
@@ -659,6 +661,18 @@
         });
         widths.push(Math.min(44, w));
       }
+      var arabicChars = 0, latinChars = 0;
+      rows.forEach(function (row) {
+        row.forEach(function (t) {
+          if (!t) return;
+          for (var q = 0; q < t.length; q++) {
+            if (ARABIC_LETTER_RE.test(t.charAt(q))) arabicChars++;
+            else if (/[A-Za-z]/.test(t.charAt(q))) latinChars++;
+          }
+        });
+      });
+      var rtlSheet = arabicChars > latinChars;
+
       var colsXml = widths.map(function (w, i) {
         return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
       }).join("");
@@ -666,7 +680,8 @@
       var rowsXml = rows.map(function (cells, ri) {
         var cs = cells.map(function (c, ci) {
           if (!c) return "";
-          return '<c r="' + colName(ci) + (ri + 1) + '" s="1" t="inlineStr"><is><t xml:space="preserve">' + esc(markNumbers(c)) + '</t></is></c>';
+          var st = ARABIC_LETTER_RE.test(c) ? "1" : "2";
+          return '<c r="' + colName(ci) + (ri + 1) + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + esc(markNumbers(c)) + '</t></is></c>';
         }).join("");
         var lines = 1;
         cells.forEach(function (c, ci) {
@@ -682,7 +697,7 @@
 
       var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        '<sheetViews><sheetView workbookViewId="0"/></sheetViews>' +
+        '<sheetViews><sheetView' + (rtlSheet ? ' rightToLeft="1"' : '') + ' workbookViewId="0"/></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="18"/>' +
         '<cols>' + colsXml + '</cols>' +
         '<sheetData>' + rowsXml + '</sheetData></worksheet>';
