@@ -17,6 +17,7 @@
     unsupported_type: "نوع الملف ده مش مدعوم في الأداة دي.",
     rate_limited: "جربت كتير في وقت قصير. استنى شوية وحاول تاني.",
     quota_exhausted: "الحد الشهري للتحويلات خلص. جرب تاني الشهر الجاي.",
+    daily_limit_reached: "خلص عدد تحويلات Office المجانية النهاردة (٥ ملفات في اليوم). جرّب بكرة أو حوّل ملف تاني.",
     plan_upgrade_required: "الأداة دي محتاجة خطة أعلى على سيرفر التحويل.",
     timeout: "التحويل خد وقت أطول من المسموح. جرب ملف أصغر أو أبسط.",
     upstream_error: "سيرفر التحويل رجع خطأ. جرب تاني بعد شوية.",
@@ -412,7 +413,13 @@
     try {
       if (mode === "server") {
         var nm = (files[0].name || "").toLowerCase();
-        if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") job = convertOfficeLocal(files[0]);
+        if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") {
+          job = convertOnServer(files[0]).catch(function (e) {
+            // Until the server has its key, keep the old in-browser path rather than showing an error.
+            if ((e && e.message) === "service_not_configured") return convertOfficeLocal(files[0]);
+            throw e;
+          });
+        }
         else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
         else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
         else job = convertOnServer(files[0]);
