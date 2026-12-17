@@ -489,105 +489,43 @@
 
   /* the same line assembly the Word path uses: it keeps Arabic in its logical
      order, unlike the raw glyph strings pdf.js hands back */
-  /* Split a line into pieces only where the page really has columns: the same
-     x positions have to start a piece on three separate lines. A line that
-     merely happens to have a wide gap (a wrapped paragraph, a justified line)
-     stays one piece, and a separator never lands inside a word. */
-  function pageCols(lines, rtl) {
-    var starts = [];
-    (lines || []).forEach(function (l) {
-      var items = (l.items || []).filter(function (o) { return o.s && o.s.length; })
-        .sort(function (a, b) { return a.x - b.x; });
-      if (items.length < 2) return;
+  /* A line inside a table keeps its cells apart instead of running the words
+     of one cell into the next one. Only a wide empty strip (12pt) counts as a
+     cell border, and a piece of a single character is never a cell: that is
+     what a line split letter by letter looks like, and joining it with a
+     separator would break the words. */
+  function pdfLineText(l) {
+    var cells = (l.cells || []).filter(Boolean);
+    if (cells.length > 1) {
+      var arabic0 = /[\u0600-\u06FF]/.test(cells.map(function (c) { return c.t; }).join(" "));
+      cells.sort(function (a, b) { return arabic0 ? b.x0 - a.x0 : a.x0 - b.x0; });
+      return cells.map(function (c) { return c.t; }).join(" | ");
+    }
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; })
+      .sort(function (a, b) { return a.x - b.x; });
+    if (items.length > 1) {
       var chunks = [], cur = [];
       items.forEach(function (o) {
         if (!cur.length) { cur.push(o); return; }
-        if (o.x - cur[cur.length - 1].x1 >= 12) { chunks.push(cur); cur = [o]; } else cur.push(o);
+        var prev = cur[cur.length - 1];
+        if (o.x - prev.x1 >= 12) { chunks.push(cur); cur = [o]; } else cur.push(o);
       });
       if (cur.length) chunks.push(cur);
-      if (chunks.length < 2) return;
-      chunks.forEach(function (c) { starts.push(rtl ? c[c.length - 1].x1 : c[0].x); });
-    });
-    if (starts.length < 3) return [];
-    starts.sort(function (a, b) { return a - b; });
-    var clusters = [];
-    starts.forEach(function (x) {
-      var last = clusters[clusters.length - 1];
-      if (last && Math.abs(x - last.sum / last.n) <= 8) { last.sum += x; last.n++; }
-      else clusters.push({ sum: x, n: 1 });
-    });
-    var need = Math.max(3, Math.round((lines || []).length * 0.25));
-    return clusters.filter(function (c) { return c.n >= need; }).map(function (c) { return c.sum / c.n; });
-  }
-
-  function pdfLineText(l, cols, rtl) {
-    var cells = (l.cells || []).filter(Boolean);
-    if (cells.length > 1) {
-      var ar0 = /[\u0600-\u06FF]/.test(cells.map(function (c) { return c.t; }).join(" "));
-      cells.sort(function (a, b) { return ar0 ? b.x0 - a.x0 : a.x0 - b.x0; });
-      return cells.map(function (c) { return c.t; }).join(" | ");
-    }
-    if (!cols || cols.length < 2) return (l.text || "").trim();
-    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; })
-      .sort(function (a, b) { return a.x - b.x; });
-    var chunks = [], cur = [];
-    items.forEach(function (o) {
-      if (!cur.length) { cur.push(o); return; }
-      if (o.x - cur[cur.length - 1].x1 >= 12) { chunks.push(cur); cur = [o]; } else cur.push(o);
-    });
-    if (cur.length) chunks.push(cur);
-    if (chunks.length !== cols.length) {
-      /* a table whose cells touch still splits at the narrower gap between them */
-      chunks = []; cur = [];
-      items.forEach(function (o) {
-        if (!cur.length) { cur.push(o); return; }
-        if (o.x - cur[cur.length - 1].x1 >= 5.5) { chunks.push(cur); cur = [o]; } else cur.push(o);
-      });
-      if (cur.length) chunks.push(cur);
-    }
-    if (chunks.length !== cols.length) {
-      /* cells that touch: only when the line has no space at all in it, which a
-         paragraph always has. Otherwise the line stays whole. */
-      if (/\s/.test(String(l.text || "").trim())) return (l.text || "").trim();
-      /* give every glyph to the nearest column boundary */
-      var sortedCols = cols.slice().sort(function (a, b) { return a - b; });
-      var buckets = sortedCols.map(function () { return []; });
-      items.forEach(function (o) {
-        var mid = rtl ? o.x1 : o.x;
-        var k = 0, best = Infinity;
-        for (var c2 = 0; c2 < sortedCols.length; c2++) {
-          var d2 = Math.abs(mid - sortedCols[c2]);
-          if (d2 < best) { best = d2; k = c2; }
+      if (chunks.length > 1) {
+        var parts = chunks.map(function (c) {
+          var ct = (window.OfficeWrite && window.OfficeWrite.lineText)
+            ? window.OfficeWrite.lineText(c) : c.map(function (o) { return o.s; }).join("");
+          return { t: String(ct).replace(/\s+/g, " ").trim(), x0: c[0].x };
+        }).filter(function (c) { return c.t; });
+        var solid = parts.length > 1 && parts.every(function (c) { return c.t.length > 1; });
+        if (solid) {
+          var ar = /[\u0600-\u06FF]/.test(parts.map(function (c) { return c.t; }).join(" "));
+          parts.sort(function (a, b) { return ar ? b.x0 - a.x0 : a.x0 - b.x0; });
+          return parts.map(function (c) { return c.t; }).join(" | ");
         }
-        buckets[k].push(o);
-      });
-      var bparts = [];
-      for (var b2 = 0; b2 < buckets.length; b2++) {
-        if (!buckets[b2].length) continue;
-        var bt = (window.OfficeWrite && window.OfficeWrite.lineText)
-          ? window.OfficeWrite.lineText(buckets[b2]) : buckets[b2].map(function (o) { return o.s; }).join("");
-        bt = String(bt).replace(/\s+/g, " ").trim();
-        if (bt) bparts.push({ t: bt, x0: sortedCols[b2] });
       }
-      if (bparts.length < 2) return (l.text || "").trim();
-      bparts.sort(function (a, b) { return rtl ? b.x0 - a.x0 : a.x0 - b.x0; });
-      return bparts.map(function (c) { return c.t; }).join(" | ");
     }
-    var parts = [];
-    for (var i = 0; i < chunks.length; i++) {
-      var c0 = chunks[i], x0 = rtl ? c0[c0.length - 1].x1 : c0[0].x;
-      var hit = -1;
-      for (var k = 0; k < cols.length; k++) if (Math.abs(x0 - cols[k]) <= 10) { hit = k; break; }
-      if (hit < 0) return (l.text || "").trim();
-      var t = (window.OfficeWrite && window.OfficeWrite.lineText)
-        ? window.OfficeWrite.lineText(c0) : c0.map(function (o) { return o.s; }).join("");
-      t = String(t).replace(/\s+/g, " ").trim();
-      if (!t) return (l.text || "").trim();
-      parts.push({ t: t, x0: x0 });
-    }
-    var ar = /[\u0600-\u06FF]/.test(parts.map(function (c) { return c.t; }).join(" "));
-    parts.sort(function (a, b) { return ar ? b.x0 - a.x0 : a.x0 - b.x0; });
-    return parts.map(function (c) { return c.t; }).join(" | ");
+    return (l.text || "").trim();
   }
 
   function pdfLogicalPages(file) {
@@ -596,9 +534,7 @@
       return window.OfficeWrite.extractPages(file);
     }).then(function (pages) {
       return pages.map(function (pg) {
-        var arPage = /[\u0600-\u06FF]/.test((pg.lines || []).map(function (l) { return l.text; }).join(" "));
-        var cols = pageCols(pg.lines, arPage);
-        return (pg.lines || []).map(function (l) { return pdfLineText(l, cols, arPage); }).filter(Boolean);
+        return (pg.lines || []).map(pdfLineText).filter(Boolean);
       });
     });
   }
