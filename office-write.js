@@ -414,6 +414,9 @@
       for (var q = 1; q < seq.length; q++) out += (spaceNeeded(out, seq[q]) ? " " : "") + seq[q];
     }
     out = out.normalize("NFKC");
+    /* some fonts map a glyph to a control character; it is not a space and
+       makes the text read letter by letter */
+    out = out.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
     out = out.replace(/([^\s])\u2014/g, "$1 \u2014").replace(/\u2014([^\s])/g, "\u2014 $1");
 
     /* a lam-alef ligature is stored as two pieces with a space between them.
@@ -423,6 +426,16 @@
     out = out.replace(/(^|[\s\u060C\u061B.:\u061F!?()«»])\u0644\s+([\u0627\u0623\u0625\u0622])/g, "$1\u0644$2");
     out = out.replace(/(^|\s)\u0627\u0644\s+([\u0623\u0625\u0622])/g, "$1\u0627\u0644$2");
     out = out.replace(/\u0627([\u0623\u0625\u0622])\u0644/g, "\u0627\u0644$1");
+    /* a bold heading sometimes arrives one glyph at a time, each carrying its
+       own trailing space: "ت ق ر ي ر" is one word, not eight */
+    var toks = out.split(/\s+/).filter(Boolean), merged = [], run = "";
+    toks.forEach(function (t) {
+      if (t.length === 1 && /[\u0621-\u064A]/.test(t)) { run += t; return; }
+      if (run) { merged.push(run); run = ""; }
+      merged.push(t);
+    });
+    if (run) merged.push(run);
+    out = merged.join(" ");
     return out;
   }
 
