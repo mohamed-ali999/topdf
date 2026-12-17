@@ -685,6 +685,12 @@
     return clusters.filter(function (c) { return c.n >= need; }).map(function (c) { return c.sum / c.n; });
   }
 
+  function cellLike(t) {
+    if (!t) return false;
+    if (t.length >= 4 || /\s/.test(t)) return true;
+    return /^[\d\u0660-\u0669\u06F0-\u06F9\/.%\u066A-]+$/.test(t);
+  }
+
   function colIndexFor(x, cols) {
     var idx = 0;
     for (var c = 0; c < cols.length; c++) {
@@ -711,12 +717,22 @@
     });
     if (cur.length) chunks.push(cur);
     if (chunks.length < 2) return null;
+    /* every piece has to look like a cell a reader would recognise: a word of
+       four letters or more, a short phrase, or a number. Two-letter halves of
+       one word mean the line is ordinary text, not a table row. */
+    var texts = chunks.map(function (c) {
+      return lineText(c).replace(/\s+/g, " ").trim();
+    });
+    if (!texts.every(cellLike)) return null;
     var cells = [];
     for (var i = 0; i < cols.length; i++) cells.push("");
     /* a row that splits into exactly as many pieces as the table has columns
        lines up with them one for one, even when a header cell starts a little
        to the left of the body cells under it */
-    var inOrder = chunks.length === cols.length;
+    /* pieces line up with the columns in order: a row with fewer pieces than
+       the table has columns leaves the last ones empty instead of pushing its
+       text into a column further along */
+    var inOrder = chunks.length <= cols.length;
     chunks.forEach(function (ch, ci) {
       var txt = lineText(ch).replace(/\s+/g, " ").trim();
       if (!txt) return;
@@ -759,8 +775,14 @@
             var filled = 0;
             if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
             if (l.cells && filled >= 2) {
-              cells = l.cells.map(function (c) { return c ? c.t : ""; });
-              while (cells.length && cells[cells.length - 1] === "") cells.pop();
+              var mapped = l.cells.map(function (c) { return c ? c.t : ""; });
+              var real = mapped.filter(Boolean).every(cellLike);
+              if (real) {
+                cells = mapped;
+                while (cells.length && cells[cells.length - 1] === "") cells.pop();
+              } else {
+                cells = [l.text];
+              }
             } else {
               cells = [l.text];
             }
@@ -769,6 +791,29 @@
           rows.push(cells);
         });
       });
+
+      /* a row that starts with empty cells is a table row whose columns were
+         counted from a wider line: move it back to the first column */
+      rows = rows.map(function (row) {
+        var first = -1;
+        for (var i2 = 0; i2 < row.length; i2++) if (row[i2] && String(row[i2]).trim()) { first = i2; break; }
+        if (first > 0) return row.slice(first);
+        return row;
+      });
+
+      /* a column no row ever fills is a stray gap, not a column */
+      var colUsed = [];
+      rows.forEach(function (row) {
+        row.forEach(function (t, i) { if (t && String(t).trim()) colUsed[i] = true; });
+      });
+      if (colUsed.filter(Boolean).length > 1) {
+        var keep = [];
+        for (var ci = 0; ci < maxCol; ci++) if (colUsed[ci]) keep.push(ci);
+        rows = rows.map(function (row) {
+          return keep.map(function (ci) { return row[ci] || ""; });
+        });
+        maxCol = keep.length;
+      }
 
       var widths = [];
       for (var c = 0; c < maxCol; c++) {
