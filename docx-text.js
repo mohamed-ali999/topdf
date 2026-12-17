@@ -93,6 +93,12 @@
   }
 
   function readTable(tbl) {
+    var grid = [], gridEl = child(tbl, "tblGrid");
+    if (gridEl) {
+      for (var g = gridEl.firstElementChild; g; g = g.nextElementSibling) {
+        if (g.localName === "gridCol") grid.push(parseInt(attr(g, "w"), 10) || 0);
+      }
+    }
     var rows = [], trs = tbl.children;
     for (var i = 0; i < trs.length; i++) {
       if (trs[i].localName !== "tr") continue;
@@ -106,7 +112,7 @@
       }
       if (cells.length) rows.push(cells);
     }
-    return { type: "table", rows: rows };
+    return { type: "table", rows: rows, grid: grid };
   }
 
   function parseDocx(bytes) {
@@ -211,6 +217,21 @@
                  the extractor sees an Arabic line as right to left */
               var xs = [], acc = left + total;
               for (var si = 0; si < segs.length; si++) { acc -= ws[si]; xs.push(acc); }
+              /* inside a Latin run the words keep their own left-to-right order,
+                 so the run's first word sits at the run's left edge */
+              var gi = 0;
+              while (gi < segs.length) {
+                if (segs[gi].dir !== "ltr") { gi++; continue; }
+                var gj = gi, gspan = 0;
+                while (gj < segs.length && (segs[gj].dir === "ltr" ||
+                       (segs[gj].dir === "space" && gj + 1 < segs.length && segs[gj + 1].dir === "ltr"))) {
+                  gspan += ws[gj];
+                  gj++;
+                }
+                var gx = xs[gj - 1];
+                for (var gk = gi; gk < gj; gk++) { xs[gk] = gx; gx += ws[gk]; }
+                gi = gj;
+              }
               for (var i = 0; i < segs.length; i++) {
                 var x = xs[i];
                 if (segs[i].dir === "ltr") {
@@ -232,20 +253,51 @@
               }
             }
 
+            var PAGE_W = A4W - 2 * MARGIN;
+            function drawTable(b) {
+              var cols = 0, i, j;
+              b.rows.forEach(function (r) { if (r.length > cols) cols = r.length; });
+              if (!cols) return;
+              var grid = (b.grid || []).slice(0, cols);
+              while (grid.length < cols) grid.push(0);
+              var sum = grid.reduce(function (a, c) { return a + c; }, 0);
+              var ws = grid.map(function (c) { return sum > 0 ? Math.max(40, (c / sum) * PAGE_W) : PAGE_W / cols; });
+              var k = PAGE_W / ws.reduce(function (a, c) { return a + c; }, 0);
+              ws = ws.map(function (c) { return c * k; });
+
+              var size = 9.5, pad = 4, lh = size * 1.45;
+              b.rows.forEach(function (row) {
+                var cells = row.map(function (txt, ci) {
+                  var w = ws[ci] - pad * 2;
+                  return wrap(txt || "", size, w > 20 ? w : 20);
+                });
+                var lines = 1;
+                cells.forEach(function (c) { if (c.length > lines) lines = c.length; });
+                var h = lines * lh + pad * 2;
+                if (y - h < MARGIN) newPage();
+                var top = y, xRight = A4W - MARGIN;
+                for (i = 0; i < cols; i++) {
+                  var xLeft = xRight - ws[i];
+                  var cy = top - pad - size;
+                  for (j = 0; j < cells[i].length; j++) {
+                    var tw = width(cells[i][j], size);
+                    page.drawText(cells[i][j], { x: xLeft + ws[i] - pad - tw, y: cy, size: size, font: font, color: rgb(INK) });
+                    cy -= lh;
+                  }
+                  page.drawRectangle({
+                    x: xLeft, y: top - h, width: ws[i], height: h,
+                    borderColor: rgb([0.75, 0.75, 0.75]), borderWidth: 0.6
+                  });
+                  xRight = xLeft;
+                }
+                y = top - h;
+              });
+              y -= 10;
+            }
+
             newPage();
             blocks.forEach(function (b) {
-              if (b.type === "table") {
-                b.rows.forEach(function (row) {
-                  var t = row.join("  |  ");
-                  if (!t) return;
-                  wrap(t, 10, A4W - 2 * MARGIN).forEach(function (ln) {
-                    need(16); drawLine(ln, 10, INK); y -= 14;
-                  });
-                  y -= 3;
-                });
-                y -= 6;
-                return;
-              }
+              if (b.type === "table") { drawTable(b); return; }
               var size = b.level === 1 ? 17 : b.level === 2 ? 14.5 : b.level === 3 ? 12.5 : (b.size || 11);
               var color = b.level ? ACCENT : INK;
               var text = b.list ? "•  " + b.text : b.text;

@@ -361,7 +361,7 @@
   /* Word -> PDF with a real text layer. It falls back to the image renderer if
      anything in the new path fails, so a visitor never sees a dead end. */
   function convertDocxRich(file) {
-    return loadScript("./docx-text.js?v=1").then(function () {
+    return loadScript("./docx-text.js?v=2").then(function () {
       if (!window.DocxText) throw new Error("lib_failed");
       return window.DocxText.toPdf(file);
     }).catch(function () {
