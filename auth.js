@@ -84,6 +84,7 @@
       } finally {
         clearTimeout(guard);
       }
+      markSignedIn(true);
       if (!state.user) authNote("تم الدخول");
     } catch (e) {
       clearTimeout(guard);
@@ -169,19 +170,31 @@
 
   mount();
 
-  loadSDK().then(function (m) {
-    try {
-      if (m.authMod && typeof m.authMod.getRedirectResult === "function") {
-        m.authMod.getRedirectResult(state.auth).catch(function () {});
-      }
-    } catch (e) {}
-    m.authMod.onAuthStateChanged(state.auth, function (u) {
-      state.user = u;
-      paintUser();
-      if (typeof state.onChange === "function") { try { state.onChange(u); } catch (e) {} }
+  /* The Firebase SDK is three files of a few hundred KB. A visitor who never
+     signed in does not need them, so the page only fetches them once this
+     browser has actually signed in before. */
+  var SEEN = "pedf-auth-seen";
+  function seenSignedIn() { try { return localStorage.getItem(SEEN) === "1"; } catch (e) { return false; } }
+  function markSignedIn(on) { try { on ? localStorage.setItem(SEEN, "1") : localStorage.removeItem(SEEN); } catch (e) {} }
+
+  function restoreSession() {
+    loadSDK().then(function (m) {
+      try {
+        if (m.authMod && typeof m.authMod.getRedirectResult === "function") {
+          m.authMod.getRedirectResult(state.auth).catch(function () {});
+        }
+      } catch (e) {}
+      m.authMod.onAuthStateChanged(state.auth, function (u) {
+        state.user = u;
+        markSignedIn(!!u);
+        paintUser();
+        if (typeof state.onChange === "function") { try { state.onChange(u); } catch (e) {} }
+      });
+    }).catch(function () {
+      var b = document.querySelector(".auth-btn");
+      if (b) b.remove();
     });
-  }).catch(function () {
-    var b = document.querySelector(".auth-btn");
-    if (b) b.remove();
-  });
+  }
+
+  if (seenSignedIn()) restoreSession();
 })();
