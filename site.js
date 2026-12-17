@@ -28,6 +28,8 @@
     bad_file: "الملف تالف أو مش قابل للقراءة.",
     empty: "اختار ملف الأول.",
     empty_file: "الملف مفيهوش نص نقدر نحوّله. لو الملف صور ممسوحة، ارفعه في استوديو الذكاء الاصطناعي.",
+    cancelled: "اتلغى التحويل.",
+    ocr_lib_failed: "مقدرناش نحمّل محرك قراءة النص. اتأكد من النت وحاول تاني.",
     conv_failed: "مقدرناش نقرا الملف ده. اتأكد إنه ملف Office سليم (مش نسخة قديمة .doc أو .xls)."
   };
 
@@ -45,6 +47,17 @@
   var defaultLabel = btn ? btn.textContent : "تحويل";
   var multiple = input.hasAttribute("multiple");
   var maxCount = slug === "merge-pdf" ? 20 : slug === "jpg-to-pdf" ? 20 : 1;
+
+  /* a scanned PDF can carry its page pictures into the result or not */
+  if (slug === "pdf-to-word" || slug === "pdf-to-powerpoint") {
+    var optsEl = document.getElementById("toolOptions");
+    if (optsEl) {
+      optsEl.innerHTML = '<span style="margin-inline-end:8px;color:#65636a">لو الملف صور ممسوحة:</span>' +
+        '<label style="margin-inline-end:14px"><input type="radio" name="scanMode" value="images" checked> مع صور الصفحات</label>' +
+        '<label><input type="radio" name="scanMode" value="text"> نص بس</label>';
+      optsEl.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:12px 0;font-size:14px";
+    }
+  }
 
   function say(msg, kind) { statusEl.textContent = msg || ""; statusEl.className = "status" + (kind ? " " + kind : ""); }
   function fmt(b) { if (b < 1024) return b + " بايت"; if (b < 1048576) return (b / 1024).toFixed(0) + " كيلو"; return (b / 1048576).toFixed(1) + " ميجا"; }
@@ -383,7 +396,7 @@
   /* PowerPoint -> PDF with a real text layer: slides keep their size and every
      text box keeps its place. Falls back to the image renderer if it fails. */
   function convertPptxRich(file) {
-    return loadScript("./pptx-text.js?v=2").then(function () {
+    return loadScript("./pptx-text.js?v=3").then(function () {
       if (!window.PptxText) throw new Error("lib_failed");
       return window.PptxText.toPdf(file);
     }).catch(function () {
@@ -402,8 +415,111 @@
     });
   }
 
+  /* ---------- scanned PDFs: OCR in the browser ---------- */
+  var OCR_MIN_CHARS = 20;      /* fewer characters than this per page means a scan */
+  var OCR_TIMEOUT_MS = 10 * 60 * 1000;
+  var ocrTimer = null, cancelEl = null;
+
+  function scanWithImages() {
+    var el = document.querySelector('input[name="scanMode"]:checked');
+    return !el || el.value === "images";
+  }
+
+  function pdfTextStats(file) {
+    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
+      return r[0].getDocument({ data: r[1] }).promise.then(function (doc) {
+        var total = Math.min(doc.numPages, 20), chars = 0, texts = [];
+        var chain = Promise.resolve();
+        for (var i = 1; i <= total; i++) (function (n) {
+          chain = chain.then(function () {
+            return doc.getPage(n).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
+              var t = tc.items.map(function (it) { return it.str; }).join(" ");
+              texts.push(t);
+              chars += t.replace(/\s+/g, "").length;
+            });
+          });
+        })(i);
+        return chain.then(function () {
+          return { pageCount: doc.numPages, sampled: total, chars: chars, perPage: chars / Math.max(1, total), texts: texts };
+        });
+      });
+    });
+  }
+
+  function showCancel(handler) {
+    hideCancel();
+    cancelEl = document.createElement("button");
+    cancelEl.type = "button";
+    cancelEl.textContent = "إلغاء";
+    cancelEl.style.cssText = "margin:10px auto 0;display:block;padding:8px 16px;border:1px solid #c2181b;" +
+      "background:#fff;color:#c2181b;border-radius:8px;cursor:pointer;font:inherit";
+    cancelEl.onclick = function () { if (handler) handler(); };
+    statusEl.parentNode.insertBefore(cancelEl, statusEl.nextSibling);
+  }
+  function hideCancel() {
+    if (cancelEl && cancelEl.parentNode) cancelEl.parentNode.removeChild(cancelEl);
+    cancelEl = null;
+  }
+
+  function ocrPdf(file, kind, withImages) {
+    var stopped = false;
+    say("الملف صور — بنقرأ النص، وممكن ياخد وقت. راجع الأرقام والنسب بعد التحويل.", "busy");
+    showCancel(function () {
+      stopped = true;
+      if (window.OcrText) window.OcrText.cancel();
+      hideCancel();
+      say("اتلغى التحويل.", "err");
+    });
+    ocrTimer = setTimeout(function () {
+      stopped = true;
+      if (window.OcrText) window.OcrText.cancel();
+    }, OCR_TIMEOUT_MS);
+    return loadScript("./ocr.js?v=1").then(function () {
+      return window.OcrText.recognize(file, {
+        scale: 3,
+        onPage: function (n, t) { if (!stopped) say("بنقرأ صفحة " + n + " من " + t + "…", "busy"); },
+        onProgress: function (pr) { if (!stopped) say("بنقرأ الصفحة… " + Math.round(pr * 100) + "%", "busy"); }
+      });
+    }).then(function (res) {
+      clearTimeout(ocrTimer); ocrTimer = null;
+      if (stopped) throw new Error("cancelled");
+      var any = res.pages.some(function (t) { return t && t.trim(); });
+      if (!any) throw new Error("empty_file");
+      say("بنكتب الملف…", "busy");
+      return loadScript("./office-write.js?v=8").then(function () {
+        if (kind === "docx") return window.OfficeWrite.toDocxScanned(file, res.pages, withImages);
+        if (kind === "pptx") return window.OfficeWrite.toPptxScanned(file, res.pages, withImages);
+        var txt = res.pages.map(function (t, i) { return "صفحة " + (i + 1) + "\n\n" + (t || ""); }).join("\n\n\n");
+        return [{ blob: new Blob([txt], { type: "text/plain;charset=utf-8" }), name: baseName(file.name) + ".txt", meta: res.pages.length + " صفحة" }];
+      });
+    }).then(function (outs) {
+      hideCancel();
+      return outs;
+    }).catch(function (e) {
+      clearTimeout(ocrTimer); ocrTimer = null; hideCancel();
+      throw e;
+    });
+  }
+
+  function convertPdfToOfficeSmart(file, kind) {
+    return pdfTextStats(file).then(function (st) {
+      if (st.perPage >= OCR_MIN_CHARS) return convertPdfToOffice(file, kind);
+      return ocrPdf(file, kind, scanWithImages());
+    });
+  }
+
+  function convertPdfToText(file) {
+    return pdfTextStats(file).then(function (st) {
+      if (st.perPage < OCR_MIN_CHARS) return ocrPdf(file, "txt", false);
+      var out = st.texts.map(function (t, i) {
+        return "صفحة " + (i + 1) + "\n\n" + t.split("\n").map(function (l) { return l.trim(); }).filter(Boolean).join("\n");
+      }).join("\n\n\n");
+      return [{ blob: new Blob([out], { type: "text/plain;charset=utf-8" }), name: baseName(file.name) + ".txt", meta: st.sampled + " صفحة" }];
+    });
+  }
+
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=7").then(function () {
+    return loadScript("./office-write.js?v=8").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
       if (kind === "docx") return window.OfficeWrite.toDocx(file);
       if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);
@@ -469,14 +585,15 @@
             return convertPptxRich(files[0]);
           });
         }
-        else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
+        else if (slug === "pdf-to-word") job = convertPdfToOfficeSmart(files[0], "docx");
         else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
-        else if (slug === "pdf-to-powerpoint") job = convertPdfToOffice(files[0], "pptx");
+        else if (slug === "pdf-to-powerpoint") job = convertPdfToOfficeSmart(files[0], "pptx");
         else job = convertOnServer(files[0]);
       }
       else if (slug === "jpg-to-pdf") job = jpgToPdf(files);
       else if (slug === "pdf-to-jpg") job = pdfToJpg(files[0], (document.getElementById("optQuality") || {}).value);
       else if (slug === "pdf-to-html") job = pdfToHtml(files[0]);
+      else if (slug === "pdf-to-text") job = convertPdfToText(files[0]);
       else if (slug === "merge-pdf") job = mergePdf(files);
       else if (slug === "split-pdf") job = splitPdf(files[0], (document.getElementById("optMode") || {}).value, (document.getElementById("optRanges") || {}).value);
       else if (slug === "compress-pdf") job = compressPdf(files[0], (document.getElementById("optLevel") || {}).value);

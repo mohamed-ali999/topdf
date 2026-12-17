@@ -73,6 +73,17 @@
     if (!/^[0-9a-f]{6}$/i.test(v)) return null;
     return [parseInt(v.slice(0, 2), 16) / 255, parseInt(v.slice(2, 4), 16) / 255, parseInt(v.slice(4, 6), 16) / 255];
   }
+  function normPath(base, target) {
+    if (target.charAt(0) === "/") return target.slice(1);
+    var parts = (base + "/" + target).split("/"), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i];
+      if (seg === "..") out.pop();
+      else if (seg !== "." && seg !== "") out.push(seg);
+    }
+    return out.join("/");
+  }
+
   function pt(emu) { return (parseFloat(emu) || 0) / EMU; }
 
   function readShape(sp) {
@@ -388,7 +399,7 @@
                           }
                           var target = rels[pic.rid];
                           if (!target) { imgCache[pic.rid] = null; return null; }
-                          var path = target.charAt(0) === "/" ? target.slice(1) : "ppt/" + target.replace(/^\.\//, "");
+                          var path = normPath("ppt/slides", target);
                           var f = pres.zip.file(path);
                           if (!f) { imgCache[pic.rid] = null; return null; }
                           var ext = (path.split(".").pop() || "").toLowerCase();
