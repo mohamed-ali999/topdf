@@ -35,25 +35,18 @@
     });
   }
 
-  function extractLines(file) {
+  function extractPages(file) {
     return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
       var lib = r[0];
       return lib.getDocument({ data: r[1] }).promise.then(function (doc) {
         var pages = [], chain = Promise.resolve(), total = Math.min(doc.numPages, 200);
         for (var i = 1; i <= total; i++) (function (n) {
           chain = chain.then(function () {
-            return doc.getPage(n).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
-              var rows = {}, order = [];
-              tc.items.forEach(function (it) {
-                var y = Math.round(it.transform[5] / 3) * 3;
-                if (!rows[y]) { rows[y] = []; order.push(y); }
-                rows[y].push({ x: it.transform[4], s: it.str });
+            return doc.getPage(n).then(function (pg) {
+              var vp = pg.getViewport({ scale: 1 });
+              return pg.getTextContent().then(function (tc) {
+                pages.push(buildPage(tc.items, vp.width));
               });
-              order.sort(function (a, b) { return b - a; });
-              var lines = order.map(function (y) {
-                return lineText(rows[y]).replace(/\s+/g, " ").trim();
-              }).filter(function (t) { return t.length; });
-              pages.push(lines);
             });
           });
         })(i);
@@ -62,17 +55,250 @@
     });
   }
 
+  /* A page comes back as lines; a line that sits on table columns also carries
+     its cells, which is what lets a table in the PDF stay a table. */
+  function buildPage(items, pageWidth) {
+    var all = [], i;
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it.str) continue;
+      var x = it.transform[4], w = it.width || 0;
+      all.push({ x: x, x1: x + w, y: it.transform[5], h: it.height || 10, s: it.str });
+    }
+    /* one line may hold runs that sit a little higher or lower: group by baseline */
+    all.sort(function (a, b) { return b.y - a.y; });
+    var rows = [];
+    for (i = 0; i < all.length; i++) {
+      var o = all[i], last = rows.length ? rows[rows.length - 1] : null;
+      if (last && last.y - o.y <= Math.max(3, Math.max(last.h, o.h) * 0.45)) last.items.push(o);
+      else rows.push({ y: o.y, h: o.h, items: [o] });
+    }
+
+    var placed = [];
+    rows.forEach(function (r) {
+      r.items.forEach(function (o) { if (o.s.replace(/\s+/g, "").length) placed.push(o); });
+    });
+
+    var gutters = pageGutters(rows, pageWidth);
+    if (gutters.length === 1 && isTwoColumn(rows, gutters[0])) {
+      var mid = (gutters[0].x0 + gutters[0].x1) / 2;
+      var right = [], left = [];
+      rows.forEach(function (r) {
+        var rIts = [], lIts = [];
+        r.items.forEach(function (o) {
+          if (o.x + (o.x1 - o.x) / 2 >= mid) rIts.push(o); else lIts.push(o);
+        });
+        var rt = rIts.length ? lineText(rIts).replace(/\s+/g, " ").trim() : "";
+        var lt = lIts.length ? lineText(lIts).replace(/\s+/g, " ").trim() : "";
+        if (rt) right.push({ text: rt, cells: null });
+        if (lt) left.push({ text: lt, cells: null });
+      });
+      if (right.length >= 4 && left.length >= 4) {
+        return { width: pageWidth, bands: [], lines: right.concat(left) };
+      }
+    }
+
+    var tables = findTables(rows, pageWidth, gutters);
+    var lines = [];
+    rows.forEach(function (r, idx) {
+      var text = lineText(r.items).replace(/\s+/g, " ").trim();
+      if (!text.length) return;
+      var edges = null;
+      for (var t = 0; t < tables.length; t++) {
+        if (idx >= tables[t].from && idx <= tables[t].to) edges = tables[t].edges;
+      }
+      lines.push({ text: text, cells: edges ? cellsFor(r.items, edges) : null });
+    });
+    return { width: pageWidth, bands: [], lines: lines };
+  }
+
+  /* Table regions: a run of lines whose text keeps starting at the same x on
+     several lines, or whose columns are separated by a wide empty strip. */
+  function findTables(rows, pageWidth, gutters) {
+    var hits = {}, i, j, o, k;
+    for (i = 0; i < rows.length; i++) {
+      var seen = {};
+      for (j = 0; j < rows[i].items.length; j++) {
+        o = rows[i].items[j];
+        if (!o.s.replace(/\s+/g, "").length) continue;
+        k = Math.round(o.x);
+        if (seen[k]) continue;
+        seen[k] = 1;
+        hits[k] = (hits[k] || 0) + 1;
+      }
+    }
+    var cand = {};
+    for (var k2 in hits) if (hits[k2] >= 3) cand[k2] = 1;
+
+    /* a row also counts as tabular when a wide empty strip already splits it */
+    var pageEdges = null;
+    if (gutters && gutters.length) {
+      var mn = 1e9;
+      rows.forEach(function (r) {
+        r.items.forEach(function (it) { if (it.s.replace(/\s+/g, "").length && it.x < mn) mn = it.x; });
+      });
+      pageEdges = [mn - 1].concat(gutters.map(function (g) { return g.x1; }));
+    }
+
+    var regions = [], cur = null, gap = 0;
+    for (i = 0; i < rows.length; i++) {
+      var marks = [];
+      for (j = 0; j < rows[i].items.length; j++) {
+        o = rows[i].items[j];
+        if (!o.s.replace(/\s+/g, "").length) continue;
+        k = Math.round(o.x);
+        if (cand[k] && marks.indexOf(k) < 0) marks.push(k);
+      }
+      var tabular = marks.length >= 2;
+      if (!tabular && marks.length >= 1 && pageEdges) {
+        var f = 0;
+        cellsFor(rows[i].items, pageEdges).forEach(function (c) { if (c && c.t) f++; });
+        if (f >= 2) tabular = true;
+      }
+      if (tabular) {
+        if (!cur) { cur = { from: i, to: i, marks: {}, items: [], rows: [] }; regions.push(cur); }
+        cur.to = i;
+        cur.gap = 0;
+        for (var m = 0; m < marks.length; m++) cur.marks[marks[m]] = (cur.marks[marks[m]] || 0) + 1;
+        for (j = 0; j < rows[i].items.length; j++) cur.items.push(rows[i].items[j]);
+        cur.rows.push(rows[i]);
+      } else if (cur) {
+        cur.gap = (cur.gap || 0) + 1;
+        if (cur.gap > 1) cur = null;
+      }
+    }
+
+    var out = [];
+    regions.forEach(function (r) {
+      var xs = [], x;
+      for (x in r.marks) if (r.marks[x] >= 2) xs.push(Number(x));
+      var gut = pageGutters(r.rows, pageWidth);
+      for (var q = 0; q < gut.length; q++) xs.push(gut[q].x1);
+      xs.sort(function (a, b) { return a - b; });
+      var edges = [];
+      xs.forEach(function (v) {
+        if (!edges.length || v - edges[edges.length - 1] >= 8) edges.push(v);
+      });
+      if (edges.length < 2 || edges.length > 9) return;
+      var minX = 1e9;
+      r.items.forEach(function (it) { if (it.x < minX) minX = it.x; });
+      while (edges.length > 1 && edges[0] <= minX + 3) edges.shift();
+      var full = [minX - 1].concat(edges);
+      /* a header line often has no repeated start of its own: take it in when
+         it already splits into the same columns */
+      var from = r.from, to = r.to;
+      function fits(idx) {
+        if (idx < 0 || idx >= rows.length) return false;
+        var f = 0, chars = 0;
+        cellsFor(rows[idx].items, full).forEach(function (c) { if (c && c.t) { f++; chars += c.t.length; } });
+        /* headers are short; a full sentence that happens to line up is not one */
+        return f >= 2 && chars <= 60;
+      }
+      while (from > 0 && fits(from - 1)) from--;
+      while (to < rows.length - 1 && fits(to + 1)) to++;
+      out.push({ from: from, to: to, edges: full });
+    });
+    return out;
+  }
+
+  /* Empty vertical strips: the gaps between table columns. A strip counts when
+     almost every line leaves it empty, so one long header cell cannot hide it. */
+  function pageGutters(rows, pageWidth) {
+    if (!rows.length) return [];
+    var items = [], i, k;
+    rows.forEach(function (r) {
+      r.items.forEach(function (o) { if (o.s.replace(/\s+/g, "").length) items.push(o); });
+    });
+    if (items.length < 12) return [];
+    var minX = 1e9, maxX = -1e9;
+    items.forEach(function (o) { if (o.x < minX) minX = o.x; if (o.x1 > maxX) maxX = o.x1; });
+    var span = maxX - minX;
+    if (span < 30) return [];
+    var bins = Math.max(60, Math.round(span / 2)), cov = [], marked = [];
+    for (k = 0; k < bins; k++) { cov.push(0); marked.push(false); }
+    rows.forEach(function (r) {
+      for (k = 0; k < bins; k++) marked[k] = false;
+      r.items.forEach(function (o) {
+        if (!o.s.replace(/\s+/g, "").length) return;
+        var a = Math.floor((o.x - minX) / span * bins), b = Math.floor((o.x1 - minX) / span * bins);
+        if (b < a) b = a;
+        for (var q = a; q <= b && q < bins; q++) marked[q] = true;
+      });
+      for (k = 0; k < bins; k++) if (marked[k]) cov[k]++;
+    });
+    var limit = Math.max(1, Math.round(rows.length * 0.25));
+    var minW = Math.max(9, pageWidth * 0.018), gutters = [], run = 0, start = 0;
+    for (k = 0; k < bins; k++) {
+      if (cov[k] <= limit) { if (!run) start = k; run++; }
+      else if (run) {
+        if (span * run / bins >= minW) {
+          gutters.push({ x0: minX + span * start / bins, x1: minX + span * (start + run) / bins });
+        }
+        run = 0;
+      }
+    }
+    return gutters;
+  }
+
+  function isTwoColumn(rows, gutter) {
+    var mid = (gutter.x0 + gutter.x1) / 2, rl = 0, ll = 0, rc = 0, lc = 0;
+    rows.forEach(function (r) {
+      var rr = 0, l = 0, rn = 0, ln = 0;
+      r.items.forEach(function (o) {
+        if (!o.s.replace(/\s+/g, "").length) return;
+        if (o.x + (o.x1 - o.x) / 2 >= mid) { rr++; rn += o.s.length; }
+        else { l++; ln += o.s.length; }
+      });
+      if (rr) { rl++; rc += rn; }
+      if (l) { ll++; lc += ln; }
+    });
+    return rl >= 6 && ll >= 6 && rc / rl >= 30 && lc / ll >= 30;
+  }
+
+  function cellsFor(items, edges) {
+    var n = edges.length, buckets = [], i;
+    for (i = 0; i < n; i++) buckets.push([]);
+    items.forEach(function (it) {
+      var c = it.x + (it.x1 - it.x) / 2, k = 0;
+      for (var j = n - 1; j >= 0; j--) if (c >= edges[j]) { k = j; break; }
+      buckets[k].push(it);
+    });
+    var cells = buckets.map(function (b) {
+      if (!b.length) return null;
+      var x0 = 1e9, x1 = -1e9;
+      b.forEach(function (o) { if (o.x < x0) x0 = o.x; if (o.x1 > x1) x1 = o.x1; });
+      var t = lineText(b).replace(/\s+/g, " ").trim();
+      return t ? { t: t, x0: x0, x1: x1 } : null;
+    });
+    while (cells.length && !cells[cells.length - 1]) cells.pop();
+    return cells.length ? cells : null;
+  }
+
   /* Rebuild the reading order of one line of text.
      Two kinds of PDF show up in practice: ones that store one glyph per text item
      in visual (left to right) order, and ones that store whole phrases per item
      already in reading order. Tell them apart by how many items hold a single
      glyph, then walk the items in the matching direction. */
   var ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
-  var LATIN_RE = /[A-Za-z0-9@._+%:\/()\[\]-]/;
+  /* Arabic-Indic digits are numbers, not letters: they must not be reversed */
+  var ARABIC_LETTER_RE = /[\u0621-\u065F\u066A-\u06D3\u06D6-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  var LATIN_RE = /[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9@._+%:\/()\[\]-]/;
+
+  var DIGIT_CH = /[0-9\u0660-\u0669\u06F0-\u06F9]/;
+  var PUNCT_CH = /[.,:;!?()\[\]{}«»"'\/\\-]/;
+  /* a run that starts or ends with a digit must not be glued to the word next to it */
+  function spaceNeeded(sofar, next) {
+    if (!sofar || !next) return false;
+    var a = sofar.charAt(sofar.length - 1), b = next.charAt(0);
+    if (/\s/.test(a) || /\s/.test(b)) return false;
+    if (DIGIT_CH.test(a) && DIGIT_CH.test(b)) return false;
+    if (PUNCT_CH.test(a) || PUNCT_CH.test(b)) return false;
+    return DIGIT_CH.test(a) || DIGIT_CH.test(b);
+  }
 
   function lineText(items) {
     var i, arabicItems = [];
-    for (i = 0; i < items.length; i++) if (ARABIC_RE.test(items[i].s)) arabicItems.push(items[i]);
+    for (i = 0; i < items.length; i++) if (ARABIC_LETTER_RE.test(items[i].s)) arabicItems.push(items[i]);
 
     if (!arabicItems.length) {
       return items.slice().sort(function (a, b) { return a.x - b.x; })
@@ -110,9 +336,9 @@
       /* Latin words inside a right-to-left line were walked backwards */
       var j = 0;
       while (j < parts.length) {
-        if (!ARABIC_RE.test(parts[j]) && LATIN_RE.test(parts[j])) {
+        if (!ARABIC_LETTER_RE.test(parts[j]) && LATIN_RE.test(parts[j])) {
           var k = j;
-          while (k < parts.length && !ARABIC_RE.test(parts[k]) && LATIN_RE.test(parts[k])) k++;
+          while (k < parts.length && !ARABIC_LETTER_RE.test(parts[k]) && LATIN_RE.test(parts[k])) k++;
           var seg = parts.slice(j, k).reverse();
           for (var m = 0; m < seg.length; m++) parts[j + m] = seg[m];
           j = k;
@@ -120,7 +346,23 @@
       }
     }
 
-    var out = parts.join("").normalize("NFKC");
+    var out;
+    if (glyphPerItem) out = parts.join("");
+    else {
+      var seq = parts.slice();
+      /* in a right-to-left line a closing full stop is drawn at the left edge,
+         which would put it at the start of the text */
+      if (isRtl(seq.join(""))) {
+        var moved = [];
+        while (seq.length > 1 && /^\s*[.,;:!?\u061F\u060C\u061B\u2026\u00BB)\][}%]+\s*$/.test(seq[0])) {
+          moved.push(seq.shift().trim());
+        }
+        if (moved.length) seq = seq.concat(moved);
+      }
+      out = seq[0] || "";
+      for (var q = 1; q < seq.length; q++) out += (spaceNeeded(out, seq[q]) ? " " : "") + seq[q];
+    }
+    out = out.normalize("NFKC");
 
     if (glyphPerItem) {
       /* a lam-alef ligature comes back as two pieces with a space between them */
@@ -170,14 +412,78 @@
     return '<w:p>' + pPr + '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(text) + '</w:t></w:r></w:p>';
   }
 
+  var TBL_PR = '<w:tblPr><w:tblW w:w="5000" w:type="pct"/>' +
+    '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="BFBFBF"/><w:left w:val="single" w:sz="4" w:color="BFBFBF"/>' +
+    '<w:bottom w:val="single" w:sz="4" w:color="BFBFBF"/><w:right w:val="single" w:sz="4" w:color="BFBFBF"/>' +
+    '<w:insideH w:val="single" w:sz="4" w:color="BFBFBF"/><w:insideV w:val="single" w:sz="4" w:color="BFBFBF"/></w:tblBorders>' +
+    '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/>' +
+    '<w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>';
+
+  function docxCell(text, w) {
+    var rtl = isRtl(text);
+    var pPr = '<w:pPr><w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
+      (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') + '</w:pPr>';
+    var rPr = '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Traditional Arabic"/>' +
+      (rtl ? '<w:rtl/>' : '') + '</w:rPr>';
+    var run = text ? '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(text) + '</w:t></w:r>' : '';
+    return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr><w:p>' + pPr + run + '</w:p></w:tc>';
+  }
+
+  function docxTable(run) {
+    var n = 0, i, j;
+    run.forEach(function (l) { if (l.cells.length > n) n = l.cells.length; });
+    var ext = [];
+    for (i = 0; i < n; i++) ext.push(null);
+    run.forEach(function (l) {
+      l.cells.forEach(function (c, k) {
+        if (!c || k >= n) return;
+        if (!ext[k]) ext[k] = { x0: c.x0, x1: c.x1 };
+        else { if (c.x0 < ext[k].x0) ext[k].x0 = c.x0; if (c.x1 > ext[k].x1) ext[k].x1 = c.x1; }
+      });
+    });
+    var widths = ext.map(function (e) { return e ? Math.max(720, Math.round((e.x1 - e.x0) * 20)) : 1400; });
+    var sum = widths.reduce(function (a, b) { return a + b; }, 0);
+    var scale = 9638 / sum;
+    widths = widths.map(function (w) { return Math.round(w * scale); });
+
+    var rows = run.map(function (l) {
+      var cells = [];
+      for (j = 0; j < n; j++) cells.push(l.cells[j] || null);
+      var tds = "";
+      for (j = 0; j < n; j++) tds += docxCell(cells[j] ? cells[j].t : "", widths[j]);
+      return '<w:tr>' + tds + '</w:tr>';
+    }).join("");
+    var grid = widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("");
+    return '<w:tbl>' + TBL_PR + '<w:tblGrid>' + grid + '</w:tblGrid>' + rows + '</w:tbl>' +
+      '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
+  }
+
+  function docxBlocks(pg) {
+    var blocks = [], run = [];
+    function flush() {
+      if (!run.length) return;
+      if (run.length >= 2) blocks.push(docxTable(run));
+      else run.forEach(function (l) { blocks.push(docxParagraph(l.text, {})); });
+      run = [];
+    }
+    pg.lines.forEach(function (l) {
+      var filled = 0;
+      if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
+      if (filled >= 2) run.push(l);
+      else { flush(); blocks.push(docxParagraph(l.text, {})); }
+    });
+    flush();
+    return blocks;
+  }
+
   function toDocx(file) {
-    return Promise.all([extractLines(file), zipLib()]).then(function (r) {
+    return Promise.all([extractPages(file), zipLib()]).then(function (r) {
       var pages = r[0], JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
-      var body = pages.map(function (lines, i) {
+      var body = pages.map(function (pg, i) {
         var out = [];
         if (pages.length > 1) out.push(docxParagraph("صفحة " + (i + 1), { size: 28, bold: true }));
-        lines.forEach(function (t) { out.push(docxParagraph(t, {})); });
+        out.push.apply(out, docxBlocks(pg));
         return out.join("");
       }).join('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -223,29 +529,52 @@
   }
 
   function toXlsx(file) {
-    return Promise.all([extractLines(file), zipLib()]).then(function (r) {
+    return Promise.all([extractPages(file), zipLib()]).then(function (r) {
       var pages = r[0], JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
-      var lines = [];
-      pages.forEach(function (p, i) {
-        if (pages.length > 1) lines.push(["صفحة " + (i + 1)]);
-        p.forEach(function (t) {
-          /* one extracted line per row, whole, so nothing is chopped into
-             narrow columns that would overlap when the sheet opens */
-          lines.push([t]);
+      var rows = [], maxCol = 1;
+      pages.forEach(function (pg, i) {
+        if (pages.length > 1) rows.push(["صفحة " + (i + 1)]);
+        pg.lines.forEach(function (l) {
+          var filled = 0, cells;
+          if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
+          if (l.cells && filled >= 2) {
+            cells = l.cells.map(function (c) { return c ? c.t : ""; });
+            while (cells.length && cells[cells.length - 1] === "") cells.pop();
+          } else {
+            cells = [l.text];
+          }
+          if (cells.length > maxCol) maxCol = cells.length;
+          rows.push(cells);
         });
       });
-      var rowsXml = lines.map(function (cells, ri) {
+
+      var widths = [];
+      for (var c = 0; c < maxCol; c++) {
+        var w = 9;
+        rows.forEach(function (row) {
+          var t = row[c];
+          if (t && t.length + 2 > w) w = t.length + 2;
+        });
+        widths.push(Math.min(58, w));
+      }
+      var colsXml = widths.map(function (w, i) {
+        return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
+      }).join("");
+
+      var rowsXml = rows.map(function (cells, ri) {
         var cs = cells.map(function (c, ci) {
+          if (!c) return "";
           return '<c r="' + colName(ci) + (ri + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + esc(c) + '</t></is></c>';
         }).join("");
         return '<row r="' + (ri + 1) + '">' + cs + '</row>';
       }).join("");
+
       var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>' +
+        '<sheetViews><sheetView workbookViewId="0"/></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="18"/>' +
-        '<cols><col min="1" max="1" width="110" customWidth="1"/></cols>' +
+        '<cols>' + colsXml + '</cols>' +
         '<sheetData>' + rowsXml + '</sheetData></worksheet>';
       var zip = new JSZip();
       zip.file("[Content_Types].xml", CONTENT_TYPES_XLSX);
