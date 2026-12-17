@@ -37,6 +37,16 @@
   var busy = false;
   var seq = 0;
 
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var el = document.createElement("script");
+      el.src = src;
+      el.onload = function () { resolve(); };
+      el.onerror = function () { reject(new Error("lib_failed")); };
+      document.head.appendChild(el);
+    });
+  }
+
   function say(msg, kind) { statusEl.textContent = msg || ""; statusEl.className = "status" + (kind ? " " + kind : ""); }
   function fmt(b) { if (b < 1024) return b + " بايت"; if (b < 1048576) return (b / 1024).toFixed(0) + " كيلو"; return (b / 1048576).toFixed(1) + " ميجا"; }
   function extOf(name) { var i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); }
@@ -652,12 +662,17 @@
         html = md(j.text || "");
       }
       sub = [srcLine, stamp].filter(Boolean).join(" — ");
-      try {
-        sessionStorage.setItem("topdf_print", JSON.stringify({ title: title, sub: sub, html: html }));
-      } catch (e) {}
-      var w = window.open("ai-print.html", "_blank");
-      if (!w) { say("المتصفح منع فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وحاول تاني.", "err"); return; }
-      say("فتحت نافذة الطباعة — اختار «حفظ كـ PDF».", "ok");
+      var name = (title || "pEdf").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) + ".pdf";
+      b.disabled = true;
+      say("بنجهز ملف الـ PDF…", "busy");
+      loadScript("./ai-pdf.js?v=1").then(function () {
+        if (!window.AIpdf) throw new Error("lib_failed");
+        return window.AIpdf.download({ title: title, sub: sub, html: html }, name);
+      }).then(function () {
+        say("ملف الـ PDF نزل على جهازك ✔", "ok");
+      }).catch(function () {
+        say("مش قادر أجهز ملف الـ PDF دلوقتي. جرب تاني.", "err");
+      }).then(function () { b.disabled = false; });
     };
     return b;
   }
