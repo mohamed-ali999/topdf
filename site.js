@@ -489,38 +489,71 @@
 
   /* the same line assembly the Word path uses: it keeps Arabic in its logical
      order, unlike the raw glyph strings pdf.js hands back */
+  function lineChunks(items, limit) {
+    var sorted = items.slice().sort(function (a, b) { return a.x - b.x; });
+    var chunks = [], cur = [];
+    sorted.forEach(function (o) {
+      if (!cur.length) { cur.push(o); return; }
+      if (o.x - cur[cur.length - 1].x1 >= limit) { chunks.push(cur); cur = [o]; } else cur.push(o);
+    });
+    if (cur.length) chunks.push(cur);
+    return chunks;
+  }
+
+  function chunkText(c) {
+    var t = (window.OfficeWrite && window.OfficeWrite.lineText)
+      ? window.OfficeWrite.lineText(c) : c.map(function (o) { return o.s; }).join("");
+    return String(t).replace(/\s+/g, " ").trim();
+  }
+
+  /* The distance between two letters of the same word on this line. A gap that
+     is several times wider than that is a cell border; anything near it is just
+     letter spacing, which is what a line printed from Chrome looks like. */
+  function letterStep(items) {
+    var xs = items.map(function (o) { return o.x; }).sort(function (a, b) { return a - b; });
+    var gaps = [];
+    for (var i = 1; i < xs.length; i++) {
+      var g = xs[i] - xs[i - 1];
+      if (g > 0.5) gaps.push(g);
+    }
+    if (!gaps.length) return 0;
+    gaps.sort(function (a, b) { return a - b; });
+    return gaps[Math.floor(gaps.length / 2)];
+  }
+
   /* A line inside a table keeps its cells apart instead of running the words
-     of one cell into the next one. Only a wide empty strip (12pt) counts as a
-     cell border, and a piece of a single character is never a cell: that is
-     what a line split letter by letter looks like, and joining it with a
-     separator would break the words. */
+     of one cell into the next one. */
   function pdfLineText(l) {
     var cells = (l.cells || []).filter(Boolean);
     if (cells.length > 1) {
       var arabic0 = /[\u0600-\u06FF]/.test(cells.map(function (c) { return c.t; }).join(" "));
       cells.sort(function (a, b) { return arabic0 ? b.x0 - a.x0 : a.x0 - b.x0; });
-      return cells.map(function (c) { return c.t; }).join(" | ");
-    }
-    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; })
-      .sort(function (a, b) { return a.x - b.x; });
-    if (items.length > 1) {
-      var chunks = [], cur = [];
-      items.forEach(function (o) {
-        if (!cur.length) { cur.push(o); return; }
-        var prev = cur[cur.length - 1];
-        if (o.x - prev.x1 >= 12) { chunks.push(cur); cur = [o]; } else cur.push(o);
+      var glued = [];
+      cells.forEach(function (c) {
+        if (c.t.length === 1 && glued.length) glued[glued.length - 1].t += c.t;
+        else glued.push({ t: c.t, x0: c.x0 });
       });
-      if (cur.length) chunks.push(cur);
+      /* a real cell holds a word, a number or a short phrase; two bare letters
+         are the halves of a word that was cut, not two cells */
+      var looksLikeCell = function (t) {
+        if (t.length >= 4 || /\s/.test(t)) return true;
+        return /^[\d\u0660-\u0669\u06F0-\u06F9\/.%\u066A-]+$/.test(t);
+      };
+      if (glued.length > 1 && glued.every(function (c) { return looksLikeCell(c.t); })) {
+        return glued.map(function (c) { return c.t; }).join(" | ");
+      }
+    }
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; });
+    if (items.length > 1) {
+      var step = letterStep(items);
+      var limit = Math.max(24, step * 4);
+      var chunks = lineChunks(items, limit);
       if (chunks.length > 1) {
         var parts = chunks.map(function (c) {
-          var ct = (window.OfficeWrite && window.OfficeWrite.lineText)
-            ? window.OfficeWrite.lineText(c) : c.map(function (o) { return o.s; }).join("");
-          return { t: String(ct).replace(/\s+/g, " ").trim(), x0: c[0].x };
+          return { t: chunkText(c), x1: c[c.length - 1].x1 };
         }).filter(function (c) { return c.t; });
-        var solid = parts.length > 1 && parts.every(function (c) { return c.t.length > 1; });
-        if (solid) {
-          var ar = /[\u0600-\u06FF]/.test(parts.map(function (c) { return c.t; }).join(" "));
-          parts.sort(function (a, b) { return ar ? b.x0 - a.x0 : a.x0 - b.x0; });
+        if (parts.length > 1 && parts.every(function (c) { return c.t.length > 1; })) {
+          parts.sort(function (a, b) { return b.x1 - a.x1; });
           return parts.map(function (c) { return c.t; }).join(" | ");
         }
       }
