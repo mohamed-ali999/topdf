@@ -589,7 +589,10 @@
   function docxParagraph(l, bodySize, align) {
     var text = l.text;
     var rtl = isRtl(text);
+    var bullet = /^[\u2022\u25CF\u25AA\u00B7\u25E6]\s*/.test(text);
+    if (bullet) text = text.replace(/^[\u2022\u25CF\u25AA\u00B7\u25E6]\s*/, "");
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
+      (bullet ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : '') +
       '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
       (align ? '<w:jc w:val="' + align + '"/>' : "") +
       '</w:pPr>';
@@ -664,6 +667,24 @@
       '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
   }
 
+  function docxSignatures(l, bodySize) {
+    var e = chunkEdges(l);
+    if (e.length !== 2) return null;
+    if (!e.every(function (c) { return c.t && c.t.length > 2 && c.t.length < 60; })) return null;
+    var gap = Math.abs(e[0].x1 - e[1].x1);
+    if (gap < 60) return null;
+    var st = lineStyle(l.items, 0, bodySize);
+    var order = e.slice().sort(function (a, b) { return b.x1 - a.x1; });
+    var cells = order.map(function (c) {
+      return '<w:tc><w:tcPr><w:tcW w:w="4819" w:type="dxa"/></w:tcPr>' +
+        '<w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>' +
+        docxRuns(c.t, { size: st.size, bold: st.bold }) + '</w:p></w:tc>';
+    }).join("");
+    return '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="fixed"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="4819"/><w:gridCol w:w="4819"/></w:tblGrid>' +
+      '<w:tr>' + cells + '</w:tr></w:tbl><w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
+  }
+
   function docxBlocks(pg, images, ridFor) {
     var blocks = [];
     var bodySize = pageBodySize(pg);
@@ -690,15 +711,17 @@
         return;
       }
       if (inTable[i]) return;
+      var sig = docxSignatures(l, bodySize);
+      if (sig) { blocks.push(sig); return; }
       while (pending.length && l.items && l.items.length && l.items[0].y <= pending[0].y) {
         var im = pending.shift();
-        blocks.push(docxImage(im, ridFor(im), imgId++, "center"));
+        blocks.push(docxImage(im, ridFor(im), imgId++, imageAlign(im, pg.width)));
       }
       blocks.push(docxParagraph(l, bodySize, lineAlign(l, pg.width, widest)));
     });
     while (pending.length) {
       var rest = pending.shift();
-      blocks.push(docxImage(rest, ridFor(rest), imgId++, "center"));
+      blocks.push(docxImage(rest, ridFor(rest), imgId++, imageAlign(rest, pg.width)));
     }
     return blocks;
   }
@@ -783,6 +806,14 @@
     ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
     ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 
+  /* the picture keeps the side of the page it was drawn on */
+  function imageAlign(im, pageW) {
+    var page = pageW || 595;
+    if (im.x + im.w / 2 < page * 0.4) return "left";
+    if (im.x + im.w / 2 > page * 0.6) return "right";
+    return "center";
+  }
+
   function docxImage(im, rid, id, align) {
     var cx = Math.round(im.w * 12700), cy = Math.round(im.h * 12700);
     return '<w:p><w:pPr><w:jc w:val="' + (align || "center") + '"/></w:pPr><w:r><w:drawing>' +
@@ -825,16 +856,25 @@
       var zip = new JSZip();
       zip.file("[Content_Types].xml", CONTENT_TYPES_DOCX.replace('</Types>',
         '<Default Extension="png" ContentType="image/png"/>' +
-        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
+        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'));
       zip.file("_rels/.rels", RELS_DOCX);
       zip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        '<Relationship Id="rIdNum1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
         rels.join("") +
         '</Relationships>');
       media.forEach(function (m) {
         zip.file("word/media/" + m.name, m.dataUrl.split(",")[1], { base64: true });
       });
+      zip.file("word/numbering.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>' +
+        '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\u2022"/>' +
+        '<w:lvlJc w:val="right"/><w:pPr><w:ind w:right="360" w:hanging="360"/></w:pPr>' +
+        '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr></w:lvl>' +
+        '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>');
       zip.file("word/footer1.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
         '<w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>' +
