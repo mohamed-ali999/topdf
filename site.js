@@ -372,7 +372,7 @@
   /* Excel -> PDF with a real text layer: the sheet is drawn as a grid of real
      cells, right to left. Falls back to the image renderer if it fails. */
   function convertXlsxRich(file) {
-    return loadScript("./xlsx-text.js?v=1").then(function () {
+    return loadScript("./xlsx-text.js?v=2").then(function () {
       if (!window.XlsxText) throw new Error("lib_failed");
       return window.XlsxText.toPdf(file);
     }).catch(function () {
