@@ -35,6 +35,64 @@
     });
   }
 
+  /* The colour each piece of text was drawn in: walk the operator list, keep
+     the current fill colour, and record it for every showText, in the same
+     order the text content lists its items. */
+  function textColors(pg, lib) {
+    var OPS = lib.OPS;
+    return pg.getOperatorList().then(function (ops) {
+      var cur = null, out = [], cs = "", ctmNow = [1, 0, 0, 1, 0, 0], stack = [];
+      function mul(m, t) {
+        return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1],
+          m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3],
+          m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]];
+      }
+      for (var k = 0; k < ops.fnArray.length; k++) {
+        var fn = ops.fnArray[k], args = ops.argsArray[k];
+        if (fn === OPS.save) { stack.push(ctmNow.slice()); continue; }
+        if (fn === OPS.restore) { ctmNow = stack.pop() || [1, 0, 0, 1, 0, 0]; continue; }
+        if (fn === OPS.transform) { ctmNow = mul(ctmNow, args); continue; }
+        if (fn === OPS.setFillRGBColor) {
+          var comp = Array.isArray(args[0]) ? args[0] : args;
+          var hex = null;
+          if (comp.length >= 3) {
+            hex = [0, 1, 2].map(function (i) {
+              var n = Math.max(0, Math.min(255, Math.round(Number(comp[i]))));
+              return (n < 16 ? "0" : "") + n.toString(16);
+            }).join("");
+          } else if (typeof comp[0] === "string") {
+            hex = comp[0].length >= 6 ? comp[0].slice(0, 6) : null;
+          } else if (typeof comp[0] === "number") {
+            hex = ("000000" + (comp[0] >>> 0).toString(16)).slice(-6);
+          }
+          cur = hex || null;
+        } else if (fn === OPS.setFillGray) {
+          var g = Math.round(Math.max(0, Math.min(1, args[0])) * 255);
+          cur = [g, g, g].map(function (n) { return (n < 16 ? "0" : "") + n.toString(16); }).join("");
+        } else if (fn === OPS.setFillColorSpace) {
+          cs = String(args[0] || "").toLowerCase();
+        } else if (fn === OPS.setFillColorN || fn === OPS.setFillColor) {
+          var comps = Array.isArray(args[0]) ? args[0] : args;
+          var rgb = null;
+          if (/rgb/.test(cs) || comps.length === 3) {
+            rgb = comps.slice(0, 3).map(function (v) { return Math.max(0, Math.min(255, Math.round(Number(v) * 255))); });
+          } else if (comps.length === 1) {
+            var gv = Math.max(0, Math.min(255, Math.round(Number(comps[0]) * 255)));
+            rgb = [gv, gv, gv];
+          } else if (comps.length === 4) {
+            var c0 = comps.map(Number);
+            rgb = [Math.round(255 * (1 - c0[0]) * (1 - c0[3])), Math.round(255 * (1 - c0[1]) * (1 - c0[3])),
+              Math.round(255 * (1 - c0[2]) * (1 - c0[3]))];
+          }
+          if (rgb) cur = rgb.map(function (n) { return (n < 16 ? "0" : "") + n.toString(16); }).join("");
+        } else if (fn === OPS.showText || fn === OPS.showSpacedText) {
+          out.push({ x: ctmNow[4], y: ctmNow[5], color: cur });
+        }
+      }
+      return out;
+    });
+  }
+
   function extractPages(file) {
     return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
       var lib = r[0];
@@ -44,7 +102,20 @@
           chain = chain.then(function () {
             return doc.getPage(n).then(function (pg) {
               var vp = pg.getViewport({ scale: 1 });
-              return pg.getTextContent().then(function (tc) {
+              return Promise.all([pg.getTextContent(), textColors(pg, lib).catch(function () { return []; })]).then(function (res) {
+                var tc = res[0], marks = res[1] || [];
+                var drawn = tc.items.filter(function (x) { return x.str && x.str.length; });
+                if (marks.length === drawn.length) {
+                  /* one colour record per drawn item: same order */
+                  drawn.forEach(function (it, i) { if (marks[i] && marks[i].color) it.color = marks[i].color; });
+                } else if (marks.length) {
+                  /* the drawing order follows the reading order: walk both
+                     lists together so each item gets the colour it was drawn in */
+                  drawn.forEach(function (it, i) {
+                    var m = marks[Math.round(i * (marks.length - 1) / Math.max(1, drawn.length - 1))];
+                    if (m && m.color) it.color = m.color;
+                  });
+                }
                 pages.push(buildPage(tc.items, vp.width));
               });
             });
@@ -67,6 +138,7 @@
       var fname = String(it.fontName || "");
       all.push({ x: x, x1: x + w, y: tr[5], h: it.height || 10, s: it.str,
         fs: (it.height ? it.height / 1.35 : Math.abs(tr[3]) || 10),
+        color: it.color || null,
         b: /bold|black|heavy|semibold|demibold/i.test(fname),
         it: /italic|oblique/i.test(fname),
         ff: fname });
@@ -502,6 +574,7 @@
     var rtl = isRtl(t);
     var f = fontFor(rtl || ARABIC_LETTER_RE.test(t));
     var rPr = '<w:rPr>' +
+      (st.color && !/^0{6}$/i.test(st.color) ? '<w:color w:val="' + st.color + '"/>' : '') +
       (st.bold ? '<w:b/><w:bCs/>' : '') +
       (st.italic ? '<w:i/><w:iCs/>' : '') +
       (st.size ? '<w:sz w:val="' + st.size + '"/><w:szCs w:val="' + st.size + '"/>' : '') +
@@ -513,7 +586,7 @@
   function docxRuns(text, opts) {
     opts = opts || {};
     return runSegments(text).map(function (seg) {
-      return runXml(seg.t, { bold: opts.bold, italic: opts.italic, size: opts.size });
+      return runXml(seg.t, { bold: opts.bold, italic: opts.italic, size: opts.size, color: opts.color });
     }).join("");
   }
 
@@ -530,19 +603,22 @@
   }
 
   function lineStyle(items, pageW, bodySize) {
-    var sizes = [], bold = 0, ital = 0, n = 0;
+    var sizes = [], bold = 0, ital = 0, n = 0, colors = {};
     (items || []).forEach(function (o) {
       if (!o.s || !o.s.replace(/\s+/g, "").length) return;
       n++;
       if (o.fs) sizes.push(o.fs);
       if (o.b) bold++;
       if (o.it) ital++;
+      if (o.color && !/^0{6}$/.test(o.color)) colors[o.color] = (colors[o.color] || 0) + 1;
     });
     sizes.sort(function (a, b) { return a - b; });
     var size = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 11;
     var big = bodySize && size > bodySize * 1.12;
+    var best = null, bestN = 0;
+    Object.keys(colors).forEach(function (c) { if (colors[c] > bestN) { best = c; bestN = colors[c]; } });
     return { size: Math.max(12, Math.min(96, Math.round(size * 2))), bold: big || (n && bold * 2 > n),
-      italic: n && ital * 2 > n };
+      italic: n && ital * 2 > n, color: best };
   }
 
   /* Runs inside one line: every stretch the PDF drew with the same size and
@@ -556,7 +632,7 @@
     });
     if (!items.length || (glyphs >= 4 && glyphs > runs)) {
       var st = lineStyle(l.items, 0, bodySize);
-      return [{ t: l.text, bold: st.bold, italic: st.italic, size: st.size }];
+      return [{ t: l.text, bold: st.bold, italic: st.italic, size: st.size, color: st.color }];
     }
     var rtl = isRtl(l.text);
     var ordered = items.slice().sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
@@ -564,10 +640,10 @@
     ordered.forEach(function (o) {
       var size = Math.max(12, Math.min(96, Math.round((o.fs || bodySize || 11) * 2)));
       var bold = !!o.b, ital = !!o.it;
-      if (cur && cur.bold === bold && cur.italic === ital && Math.abs(cur.size - size) <= 1) {
+      if (cur && cur.bold === bold && cur.italic === ital && cur.color === o.color && Math.abs(cur.size - size) <= 1) {
         cur.t += o.s;
       } else {
-        cur = { t: o.s, bold: bold, italic: ital, size: size };
+        cur = { t: o.s, bold: bold, italic: ital, size: size, color: o.color };
         out.push(cur);
       }
     });
@@ -589,8 +665,16 @@
   function docxParagraph(l, bodySize, align) {
     var text = l.text;
     var rtl = isRtl(text);
-    var bullet = /^[\u2022\u25CF\u25AA\u00B7\u25E6]\s*/.test(text);
-    if (bullet) text = text.replace(/^[\u2022\u25CF\u25AA\u00B7\u25E6]\s*/, "");
+    /* a bullet can arrive as a normal bullet glyph or as the symbol font's
+       private-use character (OpenSymbol and Wingdings do that) */
+    /* the bullet can sit at either end: in right-to-left text the marker is
+       drawn on the right, which the line builder reads last */
+    var BUL = "[\\u2022\\u25CF\\u25AA\\u00B7\\u25E6\\uF0B7\\uF0A7\\uF0D8\\uF0FC]";
+    var bullet = new RegExp("^" + BUL + "\\s*|\\s*" + BUL + "$").test(text);
+    if (bullet) {
+      text = text.replace(new RegExp("^[\\s\\u200E\\u200F]*" + BUL + "+[\\s\\u200E\\u200F]*"), "")
+        .replace(new RegExp("[\\s\\u200E\\u200F]*" + BUL + "+[\\s\\u200E\\u200F]*$"), "");
+    }
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
       (bullet ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : '') +
       '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
@@ -645,7 +729,7 @@
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
       '<w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
       '<w:jc w:val="' + (rtl ? "right" : "left") + '"/></w:pPr>';
-    var run = text ? docxRuns(text, { size: st.size, bold: st.bold, italic: st.italic }) : '';
+    var run = text ? docxRuns(text, { size: st.size, bold: st.bold, italic: st.italic, color: st.color }) : '';
     return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr><w:p>' + pPr + run + '</w:p></w:tc>';
   }
 
