@@ -370,7 +370,7 @@
   }
 
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=4").then(function () {
+    return loadScript("./office-write.js?v=5").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
       if (kind === "docx") return window.OfficeWrite.toDocx(file);
       if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);

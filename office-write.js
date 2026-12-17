@@ -285,15 +285,18 @@
   var LATIN_RE = /[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9@._+%:\/()\[\]-]/;
 
   var DIGIT_CH = /[0-9\u0660-\u0669\u06F0-\u06F9]/;
-  var PUNCT_CH = /[.,:;!?()\[\]{}«»"'\/\\-]/;
+  var PUNCT_CH = /[.,:;!?()\[\]{}«»"'\/\\%\u066A-]/;
   /* a run that starts or ends with a digit must not be glued to the word next to it */
   function spaceNeeded(sofar, next) {
     if (!sofar || !next) return false;
     var a = sofar.charAt(sofar.length - 1), b = next.charAt(0);
     if (/\s/.test(a) || /\s/.test(b)) return false;
     if (DIGIT_CH.test(a) && DIGIT_CH.test(b)) return false;
+    if ((a === "%" || a === "\u066A") && ARABIC_LETTER_RE.test(b)) return true;
     if (PUNCT_CH.test(a) || PUNCT_CH.test(b)) return false;
-    return DIGIT_CH.test(a) || DIGIT_CH.test(b);
+    if (DIGIT_CH.test(a) || DIGIT_CH.test(b)) return true;
+    /* Arabic next to Latin is always two words, never one split word */
+    return (ARABIC_LETTER_RE.test(a) && /[A-Za-z]/.test(b)) || (/[A-Za-z]/.test(a) && ARABIC_LETTER_RE.test(b));
   }
 
   function lineText(items) {
@@ -311,8 +314,17 @@
     }
     var glyphPerItem = singles > runs;
 
+    /* right-to-left text runs right to left, so the rightmost run is the first
+       word; left-to-right text runs the other way */
+    var joined = items.map(function (o) { return o.s; }).join(""), ar = 0, la = 0;
+    for (var ci = 0; ci < joined.length; ci++) {
+      var cc = joined.charAt(ci);
+      if (ARABIC_LETTER_RE.test(cc)) ar++;
+      else if (/[A-Za-z]/.test(cc)) la++;
+    }
+    var rtlLine = ar > la;
     var sorted = items.slice().sort(function (a, b) {
-      return glyphPerItem ? b.x - a.x : a.x - b.x;
+      return (glyphPerItem || rtlLine) ? b.x - a.x : a.x - b.x;
     });
 
     if (glyphPerItem) {
@@ -328,6 +340,27 @@
         }
         g = h;
       }
+    }
+
+    /* a full stop or a colon is often its own item sitting inside the span of
+       the run it belongs to; put it back at the matching character */
+    if (!glyphPerItem) {
+      var keep = [];
+      sorted.forEach(function (o) {
+        if (!/^[.,;:!?\u061F\u060C\u061B%\u066A]+$/.test(o.s.trim()) || !o.s.trim()) { keep.push(o); return; }
+        var host = null, i2;
+        for (i2 = 0; i2 < sorted.length; i2++) {
+          var h = sorted[i2];
+          if (h === o || h.s === o.s) continue;
+          if (h.s.replace(/\s+/g, "").length < 4) continue;
+          if (o.x >= h.x - 0.5 && o.x <= h.x1 + 0.5 && (h.x1 - h.x) > 6) { host = h; break; }
+        }
+        if (!host) { keep.push(o); return; }
+        /* we cannot split a run we only have as one string, so the mark goes at
+           the end of the run it belongs to (the start, reading left to right) */
+        host.s = rtlLine ? host.s + o.s.trim() : o.s.trim() + host.s;
+      });
+      sorted = keep;
     }
 
     var parts = sorted.map(function (o) { return o.s; });
@@ -350,15 +383,6 @@
     if (glyphPerItem) out = parts.join("");
     else {
       var seq = parts.slice();
-      /* in a right-to-left line a closing full stop is drawn at the left edge,
-         which would put it at the start of the text */
-      if (isRtl(seq.join(""))) {
-        var moved = [];
-        while (seq.length > 1 && /^\s*[.,;:!?\u061F\u060C\u061B\u2026\u00BB)\][}%]+\s*$/.test(seq[0])) {
-          moved.push(seq.shift().trim());
-        }
-        if (moved.length) seq = seq.concat(moved);
-      }
       out = seq[0] || "";
       for (var q = 1; q < seq.length; q++) out += (spaceNeeded(out, seq[q]) ? " " : "") + seq[q];
     }
@@ -367,6 +391,7 @@
     if (glyphPerItem) {
       /* a lam-alef ligature comes back as two pieces with a space between them */
       out = out.replace(/(^|\s)\u0627\u0644\s+([\u0623\u0625\u0622])/g, "$1\u0627\u0644$2");
+      out = out.replace(/\u0644\s+([\u0627\u0623\u0625\u0622])/g, "\u0644$1");
     }
     /* a lam-alef-hamza ligature comes back with the hamza in front of the lam */
     out = out.replace(/\u0627([\u0623\u0625\u0622])\u0644/g, "\u0627\u0644$1");
@@ -398,18 +423,45 @@
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
     '</Relationships>';
 
+  /* Split a line into runs by direction: Arabic letters get a right-to-left
+     run, Latin letters and digits a left-to-right one, so "120/80" and "SpO2"
+     keep their order inside an Arabic sentence. Neutral characters stay with
+     whatever run they are in. */
+  function runSegments(text) {
+    var segs = [], cur = "", curRtl = null, i;
+    for (i = 0; i < text.length; i++) {
+      var ch = text.charAt(i), r;
+      if (ARABIC_LETTER_RE.test(ch)) r = true;
+      else if (/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(ch)) r = false;
+      else r = curRtl;
+      if (curRtl === null) curRtl = r;
+      if (r !== null && r !== curRtl && cur) { segs.push({ t: cur, rtl: curRtl }); cur = ""; curRtl = r; }
+      if (curRtl === null) curRtl = false;
+      cur += ch;
+    }
+    if (cur) segs.push({ t: cur, rtl: !!curRtl });
+    return segs.length ? segs : [{ t: text, rtl: false }];
+  }
+
+  function docxRuns(text, opts) {
+    opts = opts || {};
+    return runSegments(text).map(function (seg) {
+      var rPr = '<w:rPr>' +
+        (opts.bold ? '<w:b/><w:bCs/>' : '') +
+        (opts.size ? '<w:sz w:val="' + opts.size + '"/><w:szCs w:val="' + opts.size + '"/>' : '') +
+        (seg.rtl ? '<w:rtl/>' : '<w:rtl w:val="0"/>') +
+        '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Traditional Arabic"/></w:rPr>';
+      return '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(seg.t) + '</w:t></w:r>';
+    }).join("");
+  }
+
   function docxParagraph(text, opts) {
     opts = opts || {};
     var rtl = isRtl(text);
     var pPr = '<w:pPr><w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
       (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') +
       '</w:pPr>';
-    var rPr = '<w:rPr>' +
-      (opts.bold ? '<w:b/><w:bCs/>' : '') +
-      (opts.size ? '<w:sz w:val="' + opts.size + '"/><w:szCs w:val="' + opts.size + '"/>' : '') +
-      (rtl ? '<w:rtl/>' : '') +
-      '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Traditional Arabic"/></w:rPr>';
-    return '<w:p>' + pPr + '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(text) + '</w:t></w:r></w:p>';
+    return '<w:p>' + pPr + docxRuns(text, opts) + '</w:p>';
   }
 
   var TBL_PR = '<w:tblPr><w:tblW w:w="5000" w:type="pct"/>' +
@@ -423,9 +475,7 @@
     var rtl = isRtl(text);
     var pPr = '<w:pPr><w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
       (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') + '</w:pPr>';
-    var rPr = '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Traditional Arabic"/>' +
-      (rtl ? '<w:rtl/>' : '') + '</w:rPr>';
-    var run = text ? '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(text) + '</w:t></w:r>' : '';
+    var run = text ? docxRuns(text, {}) : '';
     return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr><w:p>' + pPr + run + '</w:p></w:tc>';
   }
 
@@ -478,7 +528,9 @@
 
   function toDocx(file) {
     return Promise.all([extractPages(file), zipLib()]).then(function (r) {
-      var pages = r[0], JSZip = r[1];
+      var pages = r[0].filter(function (pg) {
+        return pg.lines.some(function (l) { return l.text.replace(/\s+/g, "").length; });
+      }), JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
       var body = pages.map(function (pg, i) {
         var out = [];
@@ -506,6 +558,7 @@
     '<Default Extension="xml" ContentType="application/xml"/>' +
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
     '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
     '</Types>';
 
   var RELS_XLSX = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -520,7 +573,22 @@
   var WB_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
     '</Relationships>';
+
+  var STYLES_XLSX = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+    '<borders count="1"><border/></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="2">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
+    '<alignment wrapText="1" vertical="top"/></xf>' +
+    '</cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+    '</styleSheet>';
 
   function colName(i) {
     var s = "", n = i + 1;
@@ -528,9 +596,18 @@
     return s;
   }
 
+  /* numbers and percent signs inside an Arabic cell need a direction mark on
+     each side, otherwise the cell renderer flips them */
+  function markNumbers(text) {
+    if (!ARABIC_LETTER_RE.test(text)) return text;
+    return text.replace(/([0-9\u0660-\u0669][0-9\u0660-\u0669.,\/:]*[%\u066A]?)/g, "\u200F$1\u200F");
+  }
+
   function toXlsx(file) {
     return Promise.all([extractPages(file), zipLib()]).then(function (r) {
-      var pages = r[0], JSZip = r[1];
+      var pages = r[0].filter(function (pg) {
+        return pg.lines.some(function (l) { return l.text.replace(/\s+/g, "").length; });
+      }), JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
       var rows = [], maxCol = 1;
       pages.forEach(function (pg, i) {
@@ -556,7 +633,7 @@
           var t = row[c];
           if (t && t.length + 2 > w) w = t.length + 2;
         });
-        widths.push(Math.min(58, w));
+        widths.push(Math.min(44, w));
       }
       var colsXml = widths.map(function (w, i) {
         return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
@@ -565,9 +642,18 @@
       var rowsXml = rows.map(function (cells, ri) {
         var cs = cells.map(function (c, ci) {
           if (!c) return "";
-          return '<c r="' + colName(ci) + (ri + 1) + '" t="inlineStr"><is><t xml:space="preserve">' + esc(c) + '</t></is></c>';
+          return '<c r="' + colName(ci) + (ri + 1) + '" s="1" t="inlineStr"><is><t xml:space="preserve">' + esc(markNumbers(c)) + '</t></is></c>';
         }).join("");
-        return '<row r="' + (ri + 1) + '">' + cs + '</row>';
+        var lines = 1;
+        cells.forEach(function (c, ci) {
+          if (!c) return;
+          var w = widths[ci] || 10;
+          var per = Math.max(8, Math.floor((w - 2) * 1.05));
+          var n = Math.ceil(c.length / per);
+          if (n > lines) lines = n;
+        });
+        var ht = Math.min(409, Math.max(18, lines * 15 + 5));
+        return '<row r="' + (ri + 1) + '" ht="' + ht + '" customHeight="1">' + cs + '</row>';
       }).join("");
 
       var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -581,6 +667,7 @@
       zip.file("_rels/.rels", RELS_XLSX);
       zip.file("xl/workbook.xml", WB_XLSX);
       zip.file("xl/_rels/workbook.xml.rels", WB_RELS);
+      zip.file("xl/styles.xml", STYLES_XLSX);
       zip.file("xl/worksheets/sheet1.xml", sheet);
       return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     }).then(function (blob) {
