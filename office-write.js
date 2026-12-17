@@ -490,22 +490,35 @@
     return segs.length ? segs : [{ t: text, rtl: false }];
   }
 
+  function fontFor(arabic) {
+    /* the memo PDFs use Noto Naskh Arabic; a Latin-only family in the docx is
+       what made the words fall back to a different face */
+    return arabic
+      ? { latin: "Noto Naskh Arabic", cs: "Noto Naskh Arabic" }
+      : { latin: "Times New Roman", cs: "Traditional Arabic" };
+  }
+
+  function runXml(t, st) {
+    var rtl = isRtl(t);
+    var f = fontFor(rtl || ARABIC_LETTER_RE.test(t));
+    var rPr = '<w:rPr>' +
+      (st.bold ? '<w:b/><w:bCs/>' : '') +
+      (st.italic ? '<w:i/><w:iCs/>' : '') +
+      (st.size ? '<w:sz w:val="' + st.size + '"/><w:szCs w:val="' + st.size + '"/>' : '') +
+      (rtl ? '<w:rtl/>' : '<w:rtl w:val="0"/>') +
+      '<w:rFonts w:ascii="' + f.latin + '" w:hAnsi="' + f.latin + '" w:cs="' + f.cs + '"/></w:rPr>';
+    return '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(t) + '</w:t></w:r>';
+  }
+
   function docxRuns(text, opts) {
     opts = opts || {};
     return runSegments(text).map(function (seg) {
-      var latin = opts.latin || "Calibri", cs = opts.cs || "Traditional Arabic";
-      var rPr = '<w:rPr>' +
-        (opts.bold ? '<w:b/><w:bCs/>' : '') +
-        (opts.italic ? '<w:i/><w:iCs/>' : '') +
-        (opts.size ? '<w:sz w:val="' + opts.size + '"/><w:szCs w:val="' + opts.size + '"/>' : '') +
-        (seg.rtl ? '<w:rtl/>' : '<w:rtl w:val="0"/>') +
-        '<w:rFonts w:ascii="' + latin + '" w:hAnsi="' + latin + '" w:cs="' + cs + '"/></w:rPr>';
-      return '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(seg.t) + '</w:t></w:r>';
+      return runXml(seg.t, { bold: opts.bold, italic: opts.italic, size: opts.size });
     }).join("");
   }
 
   /* The look of one line as the PDF drew it: the size and the weight of most
-     of its characters, and the family the font name points at. */
+     of its characters. */
   function pageBodySize(pg) {
     var sizes = [];
     (pg.lines || []).forEach(function (l) {
@@ -517,29 +530,50 @@
   }
 
   function lineStyle(items, pageW, bodySize) {
-    var sizes = [], bold = 0, ital = 0, n = 0, fam = "";
+    var sizes = [], bold = 0, ital = 0, n = 0;
     (items || []).forEach(function (o) {
       if (!o.s || !o.s.replace(/\s+/g, "").length) return;
       n++;
       if (o.fs) sizes.push(o.fs);
       if (o.b) bold++;
       if (o.it) ital++;
-      if (!fam && o.ff) fam = o.ff;
     });
     sizes.sort(function (a, b) { return a - b; });
     var size = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 11;
-    var name = fam.replace(/[+]/g, "").replace(/,.*$/, "").replace(/-?(bold|black|heavy|semibold|italic|oblique|regular|mt|psmt|ms)\b.*$/i, "");
-    var latin = /times|serif|georgia|garamond|cambria/i.test(name) ? "Times New Roman"
-      : /courier|mono|consol/i.test(name) ? "Courier New"
-      : /calibri|carlito/i.test(name) ? "Calibri"
-      : "Arial";
-    var cs = /arial|tahoma|sans|helvet|calibri|carlito/i.test(name) ? "Arial" : "Traditional Arabic";
     var big = bodySize && size > bodySize * 1.12;
     return { size: Math.max(12, Math.min(96, Math.round(size * 2))), bold: big || (n && bold * 2 > n),
-      italic: n && ital * 2 > n, latin: latin, cs: cs };
+      italic: n && ital * 2 > n };
   }
 
-  /* where the line sits between the margins tells the alignment */
+  /* Runs inside one line: every stretch the PDF drew with the same size and
+     weight, so a bold word inside a sentence stays bold. */
+  function lineRuns(l, bodySize) {
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.replace(/\s+/g, "").length; });
+    var glyphs = 0, runs = 0;
+    items.forEach(function (o) {
+      var t = o.s.replace(/\s+/g, "");
+      if (t.length === 1) glyphs++; else runs++;
+    });
+    if (!items.length || (glyphs >= 4 && glyphs > runs)) {
+      var st = lineStyle(l.items, 0, bodySize);
+      return [{ t: l.text, bold: st.bold, italic: st.italic, size: st.size }];
+    }
+    var rtl = isRtl(l.text);
+    var ordered = items.slice().sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
+    var out = [], cur = null;
+    ordered.forEach(function (o) {
+      var size = Math.max(12, Math.min(96, Math.round((o.fs || bodySize || 11) * 2)));
+      var bold = !!o.b, ital = !!o.it;
+      if (cur && cur.bold === bold && cur.italic === ital && Math.abs(cur.size - size) <= 1) {
+        cur.t += o.s;
+      } else {
+        cur = { t: o.s, bold: bold, italic: ital, size: size };
+        out.push(cur);
+      }
+    });
+    return out.filter(function (r) { return r.t && r.t.trim(); });
+  }
+
   function lineAlign(l, pageW, widest) {
     var rtl = isRtl(l.text);
     if (!l.items || !l.items.length) return rtl ? "right" : "left";
@@ -552,17 +586,48 @@
     return rtl ? "right" : "left";
   }
 
-  function docxParagraph(text, opts, style, align) {
-    opts = opts || {};
+  function docxParagraph(l, bodySize, align) {
+    var text = l.text;
     var rtl = isRtl(text);
-    var st = style || {};
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
       '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
       (align ? '<w:jc w:val="' + align + '"/>' : "") +
       '</w:pPr>';
-    var runOpts = { bold: st.bold || opts.bold, italic: st.italic,
-      size: st.size || opts.size, latin: st.latin, cs: st.cs };
-    return '<w:p>' + pPr + docxRuns(text, runOpts) + '</w:p>';
+    var runs = lineRuns(l, bodySize).map(function (r) { return runXml(r.t, r); }).join("");
+    return '<w:p>' + pPr + (runs || runXml(text, {})) + '</w:p>';
+  }
+
+  /* Where the lines of a page really are a table: three lines or more in a row
+     whose cells start at the same right edges. A paragraph never does that. */
+  function chunkEdges(l) {
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; });
+    if (!items.length) return [];
+    var step = letterStep(items);
+    var limit = Math.max(14, step * 3.2);
+    return lineChunks(items, limit).map(function (c) {
+      return { x1: c[c.length - 1].x1, t: chunkText(c) };
+    });
+  }
+
+  function tableGroups(pg) {
+    var groups = [], cur = null;
+    (pg.lines || []).forEach(function (l) {
+      var e = chunkEdges(l);
+      if (e.length < 2) { if (cur) { groups.push(cur); cur = null; } return; }
+      if (cur && cur.edges.length === e.length &&
+          e.every(function (c, k) { return Math.abs(c.x1 - cur.edges[k]) <= 10; })) {
+        cur.lines.push({ line: l, cells: e });
+      } else {
+        if (cur) groups.push(cur);
+        cur = { edges: e.map(function (c) { return c.x1; }), lines: [{ line: l, cells: e }] };
+      }
+    });
+    if (cur) groups.push(cur);
+    return groups.filter(function (g) {
+      return g.lines.length >= 3 && g.lines.every(function (x) {
+        return x.cells.every(function (c) { return c.t && cellLike(c.t); });
+      });
+    });
   }
 
   var TBL_PR = '<w:tblPr><w:tblW w:w="5000" w:type="pct"/>' +
@@ -572,39 +637,26 @@
     '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/>' +
     '<w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>';
 
-  function docxCell(text, w, style) {
+  function docxCell(text, w, st) {
     var rtl = isRtl(text);
-    var st = style || {};
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
       '<w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
       '<w:jc w:val="' + (rtl ? "right" : "left") + '"/></w:pPr>';
-    var run = text ? docxRuns(text, { size: st.size, bold: st.bold, latin: st.latin, cs: st.cs }) : '';
+    var run = text ? docxRuns(text, { size: st.size, bold: st.bold, italic: st.italic }) : '';
     return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr><w:p>' + pPr + run + '</w:p></w:tc>';
   }
 
-  function docxTable(run) {
-    var n = 0, i, j;
-    run.forEach(function (l) { if (l.cells.length > n) n = l.cells.length; });
-    var ext = [];
-    for (i = 0; i < n; i++) ext.push(null);
-    run.forEach(function (l) {
-      l.cells.forEach(function (c, k) {
-        if (!c || k >= n) return;
-        if (!ext[k]) ext[k] = { x0: c.x0, x1: c.x1 };
-        else { if (c.x0 < ext[k].x0) ext[k].x0 = c.x0; if (c.x1 > ext[k].x1) ext[k].x1 = c.x1; }
-      });
-    });
-    var widths = ext.map(function (e) { return e ? Math.max(720, Math.round((e.x1 - e.x0) * 20)) : 1400; });
-    var sum = widths.reduce(function (a, b) { return a + b; }, 0);
-    var scale = 9638 / sum;
-    widths = widths.map(function (w) { return Math.round(w * scale); });
-
-    var rows = run.map(function (l) {
-      var cells = [];
-      for (j = 0; j < n; j++) cells.push(l.cells[j] || null);
+  function docxTable(group, bodySize) {
+    var n = group.edges.length;
+    var each = Math.round(9638 / n);
+    var widths = [], k;
+    for (k = 0; k < n; k++) widths.push(each);
+    var rows = group.lines.map(function (row) {
       var tds = "";
-      var st = lineStyle(l.items, 0);
-      for (j = 0; j < n; j++) tds += docxCell(cells[j] ? cells[j].t : "", widths[j], st);
+      var st = lineStyle(row.line.items, 0, bodySize);
+      for (var j = 0; j < n; j++) {
+        tds += docxCell(row.cells[j] ? row.cells[j].t : "", widths[j], st);
+      }
       return '<w:tr>' + tds + '</w:tr>';
     }).join("");
     var grid = widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("");
@@ -613,7 +665,7 @@
   }
 
   function docxBlocks(pg) {
-    var blocks = [], run = [];
+    var blocks = [];
     var bodySize = pageBodySize(pg);
     var widest = 0;
     (pg.lines || []).forEach(function (l) {
@@ -621,24 +673,23 @@
       (l.items || []).forEach(function (o) { if (o.x < x0) x0 = o.x; if (o.x1 > x1) x1 = o.x1; });
       if (x1 > x0) widest = Math.max(widest, x1 - x0);
     });
-    function flush() {
-      if (!run.length) return;
-      if (run.length >= 2) blocks.push(docxTable(run));
-      else run.forEach(function (l) {
-        blocks.push(docxParagraph(l.text, {}, lineStyle(l.items, pg.width, bodySize), lineAlign(l, pg.width, widest)));
+    var groups = tableGroups(pg);
+    var inTable = {};
+    groups.forEach(function (g) {
+      g.lines.forEach(function (row) {
+        for (var i = 0; i < pg.lines.length; i++) if (pg.lines[i] === row.line) inTable[i] = true;
       });
-      run = [];
-    }
-    pg.lines.forEach(function (l) {
-      var filled = 0;
-      if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
-      if (filled >= 2) run.push(l);
-      else {
-        flush();
-        blocks.push(docxParagraph(l.text, {}, lineStyle(l.items, pg.width, bodySize), lineAlign(l, pg.width, widest)));
-      }
     });
-    flush();
+    var gi = 0;
+    pg.lines.forEach(function (l, i) {
+      if (groups[gi] && groups[gi].lines[0].line === l) {
+        blocks.push(docxTable(groups[gi], bodySize));
+        gi++;
+        return;
+      }
+      if (inTable[i]) return;
+      blocks.push(docxParagraph(l, bodySize, lineAlign(l, pg.width, widest)));
+    });
     return blocks;
   }
 
@@ -648,19 +699,34 @@
         return pg.lines.some(function (l) { return l.text.replace(/\s+/g, "").length; });
       }), JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
-      var body = pages.map(function (pg, i) {
-        var out = [];
-        if (pages.length > 1) out.push(docxParagraph("صفحة " + (i + 1), { size: 28, bold: true }));
-        out.push.apply(out, docxBlocks(pg));
-        return out.join("");
+      /* the page number belongs in the footer, not as a line of the page */
+      var body = pages.map(function (pg) {
+        return docxBlocks(pg).join("");
       }).join('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
-        body + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>' +
-        '</w:body></w:document>';
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
+        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
+        body + '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter1"/>' +
+        '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>' +
+        '</w:sectPr></w:body></w:document>';
       var zip = new JSZip();
-      zip.file("[Content_Types].xml", CONTENT_TYPES_DOCX);
+      zip.file("[Content_Types].xml", CONTENT_TYPES_DOCX.replace('</Types>',
+        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
       zip.file("_rels/.rels", RELS_DOCX);
+      zip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        '</Relationships>');
+      zip.file("word/footer1.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>' +
+        '<w:r><w:rPr><w:sz w:val="18"/><w:rFonts w:ascii="Noto Naskh Arabic" w:hAnsi="Noto Naskh Arabic" w:cs="Noto Naskh Arabic"/></w:rPr>' +
+        '<w:t xml:space="preserve">صفحة </w:t></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+        '<w:r><w:t>1</w:t></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>');
       zip.file("word/document.xml", xml);
       return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     }).then(function (blob) {
@@ -758,6 +824,31 @@
     });
     var need = Math.max(2, Math.round(lines.length * 0.3));
     return clusters.filter(function (c) { return c.n >= need; }).map(function (c) { return c.sum / c.n; });
+  }
+
+  /* merge neighbouring glyph runs into words, then into cells */
+  function lineChunks(items, limit) {
+    var sorted = items.slice().sort(function (a, b) { return a.x - b.x; });
+    var chunks = [], cur = [];
+    sorted.forEach(function (o) {
+      if (!cur.length) { cur.push(o); return; }
+      if (o.x - cur[cur.length - 1].x1 >= limit) { chunks.push(cur); cur = [o]; } else cur.push(o);
+    });
+    if (cur.length) chunks.push(cur);
+    return chunks;
+  }
+
+  function chunkText(c) {
+    return lineText(c).replace(/\s+/g, " ").trim();
+  }
+
+  function letterStep(items) {
+    var xs = items.map(function (o) { return o.x; }).sort(function (a, b) { return a - b; });
+    var gaps = [];
+    for (var i = 1; i < xs.length; i++) { var g = xs[i] - xs[i - 1]; if (g > 0.5) gaps.push(g); }
+    if (!gaps.length) return 0;
+    gaps.sort(function (a, b) { return a - b; });
+    return gaps[Math.floor(gaps.length / 2)];
   }
 
   function cellLike(t) {
