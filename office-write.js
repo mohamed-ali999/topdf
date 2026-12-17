@@ -419,6 +419,11 @@
   function lineText(items) {
     /* work on copies: the same items are read again for each table cell */
     items = items.map(function (o) { return { x: o.x, x1: o.x1, s: o.s }; });
+    /* a zero-width space item is an artifact of the shaping, not a word gap:
+       it used to cut a word in half ("م لاحظة") */
+    items = items.filter(function (o) {
+      return !/^[\s\u200B-\u200F]+$/.test(o.s) || Math.abs((o.x1 || o.x) - o.x) >= 1;
+    });
     var i, arabicItems = [];
     for (i = 0; i < items.length; i++) if (ARABIC_LETTER_RE.test(items[i].s)) arabicItems.push(items[i]);
 
@@ -485,11 +490,76 @@
     }
 
     var out;
-    if (glyphPerItem) out = parts.join("");
+    var wordLevel = runs > singles;
+    /* the gap that matters is the empty space between two glyph boxes, not the
+       distance between their origins: a wide letter pushes its origin far from
+       the next one and used to be cut in half with a space */
+    var live = sorted.filter(function (o) { return !o.consumed; });
+    var ws = [];
+    for (var wi = 0; wi < live.length; wi++) ws.push(Math.abs(live[wi].x1 - live[wi].x));
+    ws.sort(function (a, b) { return a - b; });
+    var medW = ws.length ? ws[Math.floor(ws.length / 2)] : 0;
+    var hs = [];
+    for (var hi = 0; hi < live.length; hi++) if (live[hi].h) hs.push(live[hi].h);
+    hs.sort(function (a, b) { return a - b; });
+    var medH = hs.length ? hs[Math.floor(hs.length / 2)] : 11;
+    /* in glyph mode a word gap shows up as a gap of a few points, so the
+       threshold follows the glyph width; when the items are whole words their
+       own width says nothing about the space, so it follows the font height */
+    var hasSpaceItems = false;
+    for (var si = 0; si < live.length; si++) if (/^[\s\u200B-\u200F]+$/.test(live[si].s)) hasSpaceItems = true;
+    /* a word gap in glyph mode is a few points wide, and so is the kerning
+       between two shaped glyphs: only a strip as wide as a cell border may
+       become a space there, and when the line draws its spaces as items even
+       that is not needed */
+    var boxThr = wordLevel ? Math.max(1.4, medH * 0.13)
+      : (hasSpaceItems ? Infinity : Math.max(8.0, medW * 2.0));
+    var MARKS = /[\u064B-\u065F\u0670\u0653-\u0656\u06D6-\u06ED]/;
+    function boxSpace(prev, cur) {
+      if (!prev || !cur) return false;
+      if (MARKS.test(cur.s.charAt(0)) || MARKS.test(prev.s.slice(-1))) return false;
+      var g = rtlLine ? (prev.x - cur.x1) : (cur.x - prev.x1);
+      return g > boxThr;
+    }
+    if (glyphPerItem && wordLevel) {
+      /* items are whole words drawn one after another with no space between
+         them: put the space back where the boxes leave a real gap */
+      var accW = live[0] ? live[0].s : "";
+      for (var qw = 1; qw < live.length; qw++) {
+        var needW = boxSpace(live[qw - 1], live[qw]) || spaceNeeded(accW, live[qw].s);
+        accW += (needW ? " " : "") + live[qw].s;
+      }
+      out = accW;
+    } else if (glyphPerItem) {
+      /* one item per glyph: the space between words is the gap between the
+         last glyph of one word and the first of the next */
+      var acc = "";
+      for (var t2 = 0; t2 < live.length; t2++) {
+        var cur2 = live[t2], prev2 = t2 ? live[t2 - 1] : null;
+        if (prev2) {
+          var g2 = rtlLine ? (prev2.x - cur2.x1) : (cur2.x - prev2.x1);
+          /* two numbers side by side ("٩٢ ١٤٥") are two readings, and the
+             space between them is often just a gap: keep it even when the
+             line draws its other spaces as items */
+          var twoNums = /[0-9\u0660-\u0669\u06F0-\u06F9]$/.test(prev2.s) &&
+            /^[0-9\u0660-\u0669\u06F0-\u06F9]/.test(cur2.s);
+          var gapOk = hasSpaceItems ? (twoNums && g2 > 1.8) : (g2 > boxThr);
+          if (gapOk && !/\s$/.test(acc)) acc += " ";
+        }
+        acc += cur2.s;
+      }
+      out = acc;
+    }
     else {
-      var seq = parts.slice();
-      out = seq[0] || "";
-      for (var q = 1; q < seq.length; q++) out += (spaceNeeded(out, seq[q]) ? " " : "") + seq[q];
+      var accP = "";
+      for (var q = 0; q < live.length; q++) {
+        var piece = live[q].s;
+        if (!q) { accP = piece; continue; }
+        var need = spaceNeeded(accP, piece);
+        if (!need && boxSpace(live[q - 1], live[q])) need = true;
+        accP += (need ? " " : "") + piece;
+      }
+      out = accP || parts.join("");
     }
     out = out.normalize("NFKC");
     /* some fonts map a glyph to a control character; it is not a space and
@@ -621,33 +691,53 @@
       italic: n && ital * 2 > n, color: best };
   }
 
-  /* Runs inside one line: every stretch the PDF drew with the same size and
-     weight, so a bold word inside a sentence stays bold. */
+  /* Runs inside one line: the text comes from the line builder, which knows
+     where the spaces are, and each item's characters are located in that text
+     so the run keeps the size, weight and colour it was drawn with. */
   function lineRuns(l, bodySize) {
-    var items = (l.items || []).filter(function (o) { return o.s && o.s.replace(/\s+/g, "").length; });
-    var glyphs = 0, runs = 0;
-    items.forEach(function (o) {
-      var t = o.s.replace(/\s+/g, "");
-      if (t.length === 1) glyphs++; else runs++;
-    });
-    if (!items.length || (glyphs >= 4 && glyphs > runs)) {
+    var text = l.text || "";
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; });
+    function one() {
       var st = lineStyle(l.items, 0, bodySize);
-      return [{ t: l.text, bold: st.bold, italic: st.italic, size: st.size, color: st.color }];
+      return [{ t: text, bold: st.bold, italic: st.italic, size: st.size, color: st.color }];
     }
-    var rtl = isRtl(l.text);
+    if (!items.length || !text.length) return one();
+    var rtl = isRtl(text);
     var ordered = items.slice().sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
-    var out = [], cur = null;
+    var joined = ordered.map(function (o) { return o.s; }).join("");
+    var pos = [], ti = 0, ci = 0, miss = 0;
+    while (ti < joined.length && ci < text.length) {
+      if (text.charAt(ci) === joined.charAt(ti)) { pos[ti] = ci; ti++; ci++; }
+      else if (/\s/.test(text.charAt(ci))) ci++;
+      else { miss++; ci++; if (miss > 4) break; }
+    }
+    if (miss > 4 || ti < joined.length) return one();
+    var out = [], cur = null, at = 0, prevTo = -1;
     ordered.forEach(function (o) {
+      var len = o.s.length;
+      var from = pos[at], to = pos[at + len - 1];
+      at += len;
+      if (from === undefined || to === undefined) return;
+      /* the characters between the previous item and this one belong to no
+         item at all: they are the spaces, and slicing each item on its own
+         dropped them, gluing the words together */
+      var between = prevTo >= 0 && from > prevTo + 1 ? text.slice(prevTo + 1, from) : "";
+      prevTo = to;
+      var piece = between + text.slice(from, to + 1);
+      if (!piece) return;
       var size = Math.max(12, Math.min(96, Math.round((o.fs || bodySize || 11) * 2)));
       var bold = !!o.b, ital = !!o.it;
       if (cur && cur.bold === bold && cur.italic === ital && cur.color === o.color && Math.abs(cur.size - size) <= 1) {
-        cur.t += o.s;
+        cur.t += piece;
       } else {
-        cur = { t: o.s, bold: bold, italic: ital, size: size, color: o.color };
+        cur = { t: piece, bold: bold, italic: ital, size: size, color: o.color };
         out.push(cur);
       }
     });
-    return out.filter(function (r) { return r.t && r.t.trim(); });
+    if (!out.length) return one();
+    var rebuilt = out.map(function (r) { return r.t; }).join("");
+    if (rebuilt.replace(/\s+/g, "") !== text.replace(/\s+/g, "")) return one();
+    return out;
   }
 
   function lineAlign(l, pageW, widest) {
@@ -680,19 +770,25 @@
       '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
       (align ? '<w:jc w:val="' + align + '"/>' : "") +
       '</w:pPr>';
-    var runs = lineRuns(l, bodySize).map(function (r) { return runXml(r.t, r); }).join("");
+    var runs = lineRuns(l, bodySize).map(function (r) {
+      if (bullet) r = { t: r.t.replace(new RegExp(BUL, "g"), "").replace(/^[\s\u200E\u200F]+|[\s\u200E\u200F]+$/g, ""), bold: r.bold, italic: r.italic, size: r.size, color: r.color };
+      return r.t ? runXml(r.t, r) : "";
+    }).join("");
     return '<w:p>' + pPr + (runs || runXml(text, {})) + '</w:p>';
   }
 
   /* Where the lines of a page really are a table: three lines or more in a row
      whose cells start at the same right edges. A paragraph never does that. */
   function chunkEdges(l) {
-    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; });
+    var items = dropWideSpaces((l.items || []).filter(function (o) { return o.s && o.s.length; }));
     if (!items.length) return [];
     var step = letterStep(items);
-    var limit = Math.max(14, step * 3.2);
+    /* the letter step says nothing once the items are whole words: the median
+       gap is then the cell gap itself, which would raise the limit past every
+       real border. A cell gap is a fixed strip of empty space, so cap it. */
+    var limit = Math.max(9, Math.min(step * 3.2, 16));
     return lineChunks(items, limit).map(function (c) {
-      return { x1: c[c.length - 1].x1, t: chunkText(c) };
+      return { x: c[0].x, x1: c[c.length - 1].x1, t: chunkText(c) };
     });
   }
 
@@ -701,19 +797,46 @@
     (pg.lines || []).forEach(function (l) {
       var e = chunkEdges(l);
       if (e.length < 2) { if (cur) { groups.push(cur); cur = null; } return; }
-      if (cur && cur.edges.length === e.length &&
-          e.every(function (c, k) { return Math.abs(c.x1 - cur.edges[k]) <= 10; })) {
+      /* cells line up on either edge: a header cell may be centred over a
+         column whose body cells sit against the column's other side */
+      var same = cur && cur.edges.length === e.length && e.every(function (c, k) {
+        return Math.abs(c.x1 - cur.edges[k]) <= 10 || Math.abs(c.x - cur.lefts[k]) <= 10;
+      });
+      if (same) {
         cur.lines.push({ line: l, cells: e });
       } else {
         if (cur) groups.push(cur);
-        cur = { edges: e.map(function (c) { return c.x1; }), lines: [{ line: l, cells: e }] };
+        cur = { edges: e.map(function (c) { return c.x1; }),
+                lefts: e.map(function (c) { return c.x; }),
+                lines: [{ line: l, cells: e }] };
       }
     });
     if (cur) groups.push(cur);
     return groups.filter(function (g) {
-      return g.lines.length >= 3 && g.lines.every(function (x) {
-        return x.cells.every(function (c) { return c.t && cellLike(c.t); });
+      if (g.lines.length < 3) return false;
+      var n = g.edges.length;
+      var allCellsOk = g.lines.every(function (x) {
+        return x.cells.length === n && x.cells.every(function (c) {
+          /* a numeric cell is often only two characters wide ("88"), so the
+             cells are not required to be long: the column shapes and the
+             numeric column below are what tell a table from a paragraph */
+          return c.t && c.t.replace(/\s+/g, "").length >= 1;
+        });
       });
+      if (!allCellsOk) return false;
+      /* a real table has a numeric column: a paragraph never does */
+      var numericCols = 0;
+      for (var k = 0; k < n; k++) {
+        var nums = 0, tot = 0;
+        g.lines.forEach(function (x) {
+          var c = x.cells[k];
+          if (!c || !c.t) return;
+          tot++;
+          if (/^[\d\u0660-\u0669\u06F0-\u06F9\s\/.%\u066A:-]+$/.test(c.t)) nums++;
+        });
+        if (tot && nums / tot >= 0.6) numericCols++;
+      }
+      return numericCols >= 1 && n >= 3;
     });
   }
 
@@ -1068,8 +1191,20 @@
     return clusters.filter(function (c) { return c.n >= need; }).map(function (c) { return c.sum / c.n; });
   }
 
+  /* A cell border is often drawn as one very wide space item, not as an empty
+     strip: the space bridges the gap, so the box gap reads as zero and the
+     whole row looks like one long word. Drop those bridges before measuring. */
+  function dropWideSpaces(items) {
+    return items.filter(function (o) {
+      if (!o || !o.s) return false;
+      if (o.s.replace(/[\s\u200B-\u200F\uFEFF]/g, "").length) return true;
+      return Math.abs((o.x1 || o.x) - o.x) <= 5;
+    });
+  }
+
   /* merge neighbouring glyph runs into words, then into cells */
   function lineChunks(items, limit) {
+    items = dropWideSpaces(items);
     var sorted = items.slice().sort(function (a, b) { return a.x - b.x; });
     var chunks = [], cur = [];
     sorted.forEach(function (o) {
@@ -1112,7 +1247,7 @@
     /* a row is split at the gaps a reader would call cell borders: a wide
        empty strip inside the line. A normal paragraph has no such strip, so
        it stays one cell instead of leaking into the other columns. */
-    var items = (line.items || []).slice().sort(function (a, b) { return a.x - b.x; });
+    var items = dropWideSpaces(line.items || []).sort(function (a, b) { return a.x - b.x; });
     var chunks = [], cur = [];
     items.forEach(function (o) {
       if (!o.s.length) return;
@@ -1640,5 +1775,6 @@
 
   window.OfficeWrite = { toDocx: toDocx, toXlsx: toXlsx, toPptx: toPptx,
     toDocxScanned: toDocxScanned, toPptxScanned: toPptxScanned,
-    renderPageImages: renderPageImages, extractPages: extractPages, lineText: lineText };
+    renderPageImages: renderPageImages, extractPages: extractPages, lineText: lineText,
+    __dbg: { chunkEdges: chunkEdges, tableGroups: tableGroups, letterStep: letterStep } };
 })();
