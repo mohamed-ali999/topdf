@@ -416,11 +416,10 @@
       if (mode === "server") {
         var nm = (files[0].name || "").toLowerCase();
         if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") {
-          job = convertOnServer(files[0]).catch(function (e) {
-            // Until the server has its key, keep the old in-browser path rather than showing an error.
-            if ((e && e.message) === "service_not_configured") return convertOfficeLocal(files[0]);
-            throw e;
-          });
+          // The free server converter writes Latin-only fonts, which turns Arabic into
+          // broken letters. Render in the browser first and only fall back to the
+          // server if that fails, until the server engine can do Arabic properly.
+          job = convertOfficeLocal(files[0]).catch(function () { return convertOnServer(files[0]); });
         }
         else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
         else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
