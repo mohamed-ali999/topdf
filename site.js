@@ -380,6 +380,17 @@
     });
   }
 
+  /* PowerPoint -> PDF with a real text layer: slides keep their size and every
+     text box keeps its place. Falls back to the image renderer if it fails. */
+  function convertPptxRich(file) {
+    return loadScript("./pptx-text.js?v=1").then(function () {
+      if (!window.PptxText) throw new Error("lib_failed");
+      return window.PptxText.toPdf(file);
+    }).catch(function () {
+      return convertOfficeLocal(file);
+    });
+  }
+
   function convertOfficeLocal(file) {
     return loadScript("./office.js?v=1").then(function () {
       if (!window.OfficePdf) throw new Error("conv_failed");
@@ -455,8 +466,7 @@
             if (!deck && /\.docx$/.test(nm3)) return convertDocxRich(files[0]);
             if (!deck && /\.xlsx$/.test(nm3)) return convertXlsxRich(files[0]);
             if (!deck) return convertOfficeLocal(files[0]);
-            if (code === "service_not_configured" || code === "rate_limited") return convertOfficeLocal(files[0]);
-            throw e;
+            return convertPptxRich(files[0]);
           });
         }
         else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
