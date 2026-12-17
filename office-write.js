@@ -63,7 +63,13 @@
       var it = items[i];
       if (!it.str) continue;
       var x = it.transform[4], w = it.width || 0;
-      all.push({ x: x, x1: x + w, y: it.transform[5], h: it.height || 10, s: it.str });
+      var tr = it.transform || [1, 0, 0, 1, 0, 0];
+      var fname = String(it.fontName || "");
+      all.push({ x: x, x1: x + w, y: tr[5], h: it.height || 10, s: it.str,
+        fs: (it.height ? it.height / 1.35 : Math.abs(tr[3]) || 10),
+        b: /bold|black|heavy|semibold|demibold/i.test(fname),
+        it: /italic|oblique/i.test(fname),
+        ff: fname });
     }
     /* one line may hold runs that sit a little higher or lower: group by baseline */
     all.sort(function (a, b) { return b.y - a.y; });
@@ -487,22 +493,76 @@
   function docxRuns(text, opts) {
     opts = opts || {};
     return runSegments(text).map(function (seg) {
+      var latin = opts.latin || "Calibri", cs = opts.cs || "Traditional Arabic";
       var rPr = '<w:rPr>' +
         (opts.bold ? '<w:b/><w:bCs/>' : '') +
+        (opts.italic ? '<w:i/><w:iCs/>' : '') +
         (opts.size ? '<w:sz w:val="' + opts.size + '"/><w:szCs w:val="' + opts.size + '"/>' : '') +
         (seg.rtl ? '<w:rtl/>' : '<w:rtl w:val="0"/>') +
-        '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Traditional Arabic"/></w:rPr>';
+        '<w:rFonts w:ascii="' + latin + '" w:hAnsi="' + latin + '" w:cs="' + cs + '"/></w:rPr>';
       return '<w:r>' + rPr + '<w:t xml:space="preserve">' + esc(seg.t) + '</w:t></w:r>';
     }).join("");
   }
 
-  function docxParagraph(text, opts) {
+  /* The look of one line as the PDF drew it: the size and the weight of most
+     of its characters, and the family the font name points at. */
+  function pageBodySize(pg) {
+    var sizes = [];
+    (pg.lines || []).forEach(function (l) {
+      (l.items || []).forEach(function (o) { if (o.fs && o.s && o.s.trim()) sizes.push(o.fs); });
+    });
+    if (!sizes.length) return 11;
+    sizes.sort(function (a, b) { return a - b; });
+    return sizes[Math.floor(sizes.length / 2)];
+  }
+
+  function lineStyle(items, pageW, bodySize) {
+    var sizes = [], bold = 0, ital = 0, n = 0, fam = "";
+    (items || []).forEach(function (o) {
+      if (!o.s || !o.s.replace(/\s+/g, "").length) return;
+      n++;
+      if (o.fs) sizes.push(o.fs);
+      if (o.b) bold++;
+      if (o.it) ital++;
+      if (!fam && o.ff) fam = o.ff;
+    });
+    sizes.sort(function (a, b) { return a - b; });
+    var size = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 11;
+    var name = fam.replace(/[+]/g, "").replace(/,.*$/, "").replace(/-?(bold|black|heavy|semibold|italic|oblique|regular|mt|psmt|ms)\b.*$/i, "");
+    var latin = /times|serif|georgia|garamond|cambria/i.test(name) ? "Times New Roman"
+      : /courier|mono|consol/i.test(name) ? "Courier New"
+      : /calibri|carlito/i.test(name) ? "Calibri"
+      : "Arial";
+    var cs = /arial|tahoma|sans|helvet|calibri|carlito/i.test(name) ? "Arial" : "Traditional Arabic";
+    var big = bodySize && size > bodySize * 1.12;
+    return { size: Math.max(12, Math.min(96, Math.round(size * 2))), bold: big || (n && bold * 2 > n),
+      italic: n && ital * 2 > n, latin: latin, cs: cs };
+  }
+
+  /* where the line sits between the margins tells the alignment */
+  function lineAlign(l, pageW, widest) {
+    var rtl = isRtl(l.text);
+    if (!l.items || !l.items.length) return rtl ? "right" : "left";
+    var x0 = 1e9, x1 = -1e9;
+    l.items.forEach(function (o) { if (o.x < x0) x0 = o.x; if (o.x1 > x1) x1 = o.x1; });
+    var w = x1 - x0, page = pageW || 595;
+    var off = Math.abs((x0 + x1) / 2 - page / 2);
+    if (w < page * 0.65 && off < 22) return "center";
+    if (widest && w > widest * 0.92) return "both";
+    return rtl ? "right" : "left";
+  }
+
+  function docxParagraph(text, opts, style, align) {
     opts = opts || {};
     var rtl = isRtl(text);
-    var pPr = '<w:pPr><w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
-      (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') +
+    var st = style || {};
+    var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
+      '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
+      (align ? '<w:jc w:val="' + align + '"/>' : "") +
       '</w:pPr>';
-    return '<w:p>' + pPr + docxRuns(text, opts) + '</w:p>';
+    var runOpts = { bold: st.bold || opts.bold, italic: st.italic,
+      size: st.size || opts.size, latin: st.latin, cs: st.cs };
+    return '<w:p>' + pPr + docxRuns(text, runOpts) + '</w:p>';
   }
 
   var TBL_PR = '<w:tblPr><w:tblW w:w="5000" w:type="pct"/>' +
@@ -512,11 +572,13 @@
     '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/>' +
     '<w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>';
 
-  function docxCell(text, w) {
+  function docxCell(text, w, style) {
     var rtl = isRtl(text);
-    var pPr = '<w:pPr><w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
-      (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') + '</w:pPr>';
-    var run = text ? docxRuns(text, {}) : '';
+    var st = style || {};
+    var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
+      '<w:spacing w:after="0" w:line="260" w:lineRule="auto"/>' +
+      '<w:jc w:val="' + (rtl ? "right" : "left") + '"/></w:pPr>';
+    var run = text ? docxRuns(text, { size: st.size, bold: st.bold, latin: st.latin, cs: st.cs }) : '';
     return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr><w:p>' + pPr + run + '</w:p></w:tc>';
   }
 
@@ -541,7 +603,8 @@
       var cells = [];
       for (j = 0; j < n; j++) cells.push(l.cells[j] || null);
       var tds = "";
-      for (j = 0; j < n; j++) tds += docxCell(cells[j] ? cells[j].t : "", widths[j]);
+      var st = lineStyle(l.items, 0);
+      for (j = 0; j < n; j++) tds += docxCell(cells[j] ? cells[j].t : "", widths[j], st);
       return '<w:tr>' + tds + '</w:tr>';
     }).join("");
     var grid = widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("");
@@ -551,17 +614,29 @@
 
   function docxBlocks(pg) {
     var blocks = [], run = [];
+    var bodySize = pageBodySize(pg);
+    var widest = 0;
+    (pg.lines || []).forEach(function (l) {
+      var x0 = 1e9, x1 = -1e9;
+      (l.items || []).forEach(function (o) { if (o.x < x0) x0 = o.x; if (o.x1 > x1) x1 = o.x1; });
+      if (x1 > x0) widest = Math.max(widest, x1 - x0);
+    });
     function flush() {
       if (!run.length) return;
       if (run.length >= 2) blocks.push(docxTable(run));
-      else run.forEach(function (l) { blocks.push(docxParagraph(l.text, {})); });
+      else run.forEach(function (l) {
+        blocks.push(docxParagraph(l.text, {}, lineStyle(l.items, pg.width, bodySize), lineAlign(l, pg.width, widest)));
+      });
       run = [];
     }
     pg.lines.forEach(function (l) {
       var filled = 0;
       if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
       if (filled >= 2) run.push(l);
-      else { flush(); blocks.push(docxParagraph(l.text, {})); }
+      else {
+        flush();
+        blocks.push(docxParagraph(l.text, {}, lineStyle(l.items, pg.width, bodySize), lineAlign(l, pg.width, widest)));
+      }
     });
     flush();
     return blocks;
