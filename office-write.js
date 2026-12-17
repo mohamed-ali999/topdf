@@ -691,20 +691,29 @@
       if (!o.s.length) return;
       if (!cur.length) { cur.push(o); return; }
       var prev = cur[cur.length - 1];
-      if (o.x - prev.x1 >= 12) { chunks.push(cur); cur = [o]; }
+      var gap = o.x - prev.x1;
+      var startsDigit = /^[0-9\u0660-\u0669\u06F0-\u06F9%]/.test(o.s.trim());
+      if (gap >= 12 || (gap >= 5.5 && startsDigit)) { chunks.push(cur); cur = [o]; }
       else cur.push(o);
     });
     if (cur.length) chunks.push(cur);
     if (chunks.length < 2) return null;
     var cells = [];
     for (var i = 0; i < cols.length; i++) cells.push("");
-    chunks.forEach(function (ch) {
+    /* a row that splits into exactly as many pieces as the table has columns
+       lines up with them one for one, even when a header cell starts a little
+       to the left of the body cells under it */
+    var inOrder = chunks.length === cols.length;
+    chunks.forEach(function (ch, ci) {
       var txt = lineText(ch).replace(/\s+/g, " ").trim();
       if (!txt) return;
       var idx = 0, best = Infinity;
-      for (var c = 0; c < cols.length; c++) {
-        var d = Math.abs(ch[0].x - cols[c]);
-        if (d < best) { best = d; idx = c; }
+      if (inOrder) idx = ci;
+      else {
+        for (var c = 0; c < cols.length; c++) {
+          var d = Math.abs(ch[0].x - cols[c]);
+          if (d < best) { best = d; idx = c; }
+        }
       }
       cells[idx] = cells[idx] ? cells[idx] + " " + txt : txt;
     });

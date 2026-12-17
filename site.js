@@ -465,7 +465,7 @@
       var any = res.pages.some(function (t) { return t && t.trim(); });
       if (!any) throw new Error("empty_file");
       say("بنكتب الملف…", "busy");
-      return loadScript("./office-write.js?v=10").then(function () {
+      return loadScript("./office-write.js?v=11").then(function () {
         if (kind === "docx") return window.OfficeWrite.toDocxScanned(file, res.pages, withImages);
         if (kind === "pptx") return window.OfficeWrite.toPptxScanned(file, res.pages, withImages);
         var txt = res.pages.map(function (t, i) { return "صفحة " + (i + 1) + "\n\n" + (t || ""); }).join("\n\n\n");
@@ -528,7 +528,7 @@
   }
 
   function pdfLogicalPages(file) {
-    return loadScript("./office-write.js?v=10").then(function () {
+    return loadScript("./office-write.js?v=11").then(function () {
       if (!window.OfficeWrite || !window.OfficeWrite.extractPages) throw new Error("conv_failed");
       return window.OfficeWrite.extractPages(file);
     }).then(function (pages) {
@@ -551,7 +551,7 @@
   }
 
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=10").then(function () {
+    return loadScript("./office-write.js?v=11").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
       if (kind === "docx") return window.OfficeWrite.toDocx(file);
       if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);
