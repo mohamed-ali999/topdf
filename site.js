@@ -416,7 +416,13 @@
       if (mode === "server") {
         var nm = (files[0].name || "").toLowerCase();
         if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") {
-          job = convertOfficeLocal(files[0]).catch(function () { return convertOnServer(files[0]); });
+          job = convertOnServer(files[0]).catch(function (e) {
+            // A missing key, or a server that is busy, should not dead-end the visitor:
+            // the browser renders the same file correctly, so use it instead of an error.
+            var code = e && e.message;
+            if (code === "service_not_configured" || code === "rate_limited") return convertOfficeLocal(files[0]);
+            throw e;
+          });
         }
         else if (slug === "pdf-to-word") job = convertPdfToOffice(files[0], "docx");
         else if (slug === "pdf-to-excel") job = convertPdfToOffice(files[0], "xlsx");
