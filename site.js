@@ -424,9 +424,12 @@
         var nm = (files[0].name || "").toLowerCase();
         if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") {
           job = convertOnServer(files[0]).catch(function (e) {
-            // A missing key, or a server that is busy, should not dead-end the visitor:
-            // the browser renders the same file correctly, so use it instead of an error.
-            var code = e && e.message;
+            // The browser renders Word and Excel itself, so any server failure here
+            // becomes a real conversion instead of a blank page or an error message.
+            // PowerPoint keeps its old behaviour.
+            var code = (e && e.message) || "";
+            var deck = /\.(pptx|ppt)$/.test((files[0].name || "").toLowerCase());
+            if (!deck) return convertOfficeLocal(files[0]);
             if (code === "service_not_configured" || code === "rate_limited") return convertOfficeLocal(files[0]);
             throw e;
           });
