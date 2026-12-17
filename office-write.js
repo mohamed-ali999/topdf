@@ -294,17 +294,56 @@
     if (DIGIT_CH.test(a) && DIGIT_CH.test(b)) return false;
     if ((a === "%" || a === "\u066A") && ARABIC_LETTER_RE.test(b)) return true;
     if (PUNCT_CH.test(a) || PUNCT_CH.test(b)) return false;
+    if (/[A-Za-z0-9]/.test(a) && /[A-Za-z0-9]/.test(b)) return false;
     if (DIGIT_CH.test(a) || DIGIT_CH.test(b)) return true;
     /* Arabic next to Latin is always two words, never one split word */
     return (ARABIC_LETTER_RE.test(a) && /[A-Za-z]/.test(b)) || (/[A-Za-z]/.test(a) && ARABIC_LETTER_RE.test(b));
   }
 
+  /* A full stop, a colon or a slash is often its own item sitting inside the
+     span of the run it belongs to: put it back where it was drawn. */
+  function mergeMarks(list, rtlLine) {
+    list.forEach(function (o) {
+      if (o.consumed) return;
+      var mark = o.s.trim();
+      if (!mark || !/^[.,;:!?\u061F\u060C\u061B%\u066A\/]+$/.test(mark)) return;
+      var host = null, i2;
+      for (i2 = 0; i2 < list.length; i2++) {
+        var h = list[i2];
+        if (h === o || h.consumed) continue;
+        if (h.s.replace(/\s+/g, "").length < 3) continue;
+        if (o.x >= h.x - 0.5 && o.x <= h.x1 + 0.5 && (h.x1 - h.x) > 4) { host = h; break; }
+      }
+      if (!host) return;
+      if (!ARABIC_LETTER_RE.test(host.s)) {
+        var frac = (o.x - host.x) / (host.x1 - host.x);
+        var idx = Math.round(frac * host.s.length);
+        if (idx < 0) idx = 0;
+        if (idx > host.s.length) idx = host.s.length;
+        if (host.s.charAt(idx) === " " || host.s.charAt(idx - 1) === " ") {
+          var at = host.s.charAt(idx) === " " ? idx : idx - 1;
+          host.s = host.s.slice(0, at) + mark + host.s.slice(at + 1);
+        } else {
+          host.s = host.s.slice(0, idx) + mark + host.s.slice(idx);
+        }
+      } else {
+        host.s = rtlLine ? host.s + mark : mark + host.s;
+      }
+      o.consumed = true;
+    });
+    return list;
+  }
+
   function lineText(items) {
+    /* work on copies: the same items are read again for each table cell */
+    items = items.map(function (o) { return { x: o.x, x1: o.x1, s: o.s }; });
     var i, arabicItems = [];
     for (i = 0; i < items.length; i++) if (ARABIC_LETTER_RE.test(items[i].s)) arabicItems.push(items[i]);
 
     if (!arabicItems.length) {
-      return items.slice().sort(function (a, b) { return a.x - b.x; })
+      mergeMarks(items, false);
+      return items.filter(function (o) { return !o.consumed; })
+        .sort(function (a, b) { return a.x - b.x; })
         .map(function (o) { return o.s; }).join("").normalize("NFKC");
     }
 
@@ -312,7 +351,7 @@
     for (i = 0; i < arabicItems.length; i++) {
       if (arabicItems[i].s.replace(/\s+/g, "").length <= 1) singles++; else runs++;
     }
-    var glyphPerItem = singles > runs;
+    var glyphPerItem = singles > runs && arabicItems.length >= 4;
 
     /* right-to-left text runs right to left, so the rightmost run is the first
        word; left-to-right text runs the other way */
@@ -342,31 +381,15 @@
       }
     }
 
-    /* a full stop or a colon is often its own item sitting inside the span of
-       the run it belongs to; put it back at the matching character */
-    if (!glyphPerItem) {
-      var keep = [];
-      sorted.forEach(function (o) {
-        if (!/^[.,;:!?\u061F\u060C\u061B%\u066A]+$/.test(o.s.trim()) || !o.s.trim()) { keep.push(o); return; }
-        var host = null, i2;
-        for (i2 = 0; i2 < sorted.length; i2++) {
-          var h = sorted[i2];
-          if (h === o || h.s === o.s) continue;
-          if (h.s.replace(/\s+/g, "").length < 4) continue;
-          if (o.x >= h.x - 0.5 && o.x <= h.x1 + 0.5 && (h.x1 - h.x) > 6) { host = h; break; }
-        }
-        if (!host) { keep.push(o); return; }
-        /* we cannot split a run we only have as one string, so the mark goes at
-           the end of the run it belongs to (the start, reading left to right) */
-        host.s = rtlLine ? host.s + o.s.trim() : o.s.trim() + host.s;
-      });
-      sorted = keep;
-    }
+    /* a full stop, a colon or a slash is often its own item sitting inside the
+       span of the run it belongs to; put it back where it was drawn */
+    mergeMarks(sorted, rtlLine);
 
-    var parts = sorted.map(function (o) { return o.s; });
+    var parts = sorted.filter(function (o) { return !o.consumed; }).map(function (o) { return o.s; });
 
-    if (glyphPerItem) {
-      /* Latin words inside a right-to-left line were walked backwards */
+    if (glyphPerItem || rtlLine) {
+      /* Latin words and numbers inside a right-to-left line were walked
+         backwards: "SpO2" arrives as "2" then "SpO" */
       var j = 0;
       while (j < parts.length) {
         if (!ARABIC_LETTER_RE.test(parts[j]) && LATIN_RE.test(parts[j])) {
@@ -387,13 +410,14 @@
       for (var q = 1; q < seq.length; q++) out += (spaceNeeded(out, seq[q]) ? " " : "") + seq[q];
     }
     out = out.normalize("NFKC");
+    out = out.replace(/([^\s])\u2014/g, "$1 \u2014").replace(/\u2014([^\s])/g, "\u2014 $1");
 
-    if (glyphPerItem) {
-      /* a lam-alef ligature comes back as two pieces with a space between them */
-      out = out.replace(/(^|\s)\u0627\u0644\s+([\u0623\u0625\u0622])/g, "$1\u0627\u0644$2");
-      out = out.replace(/\u0644\s+([\u0627\u0623\u0625\u0622])/g, "\u0644$1");
-    }
-    /* a lam-alef-hamza ligature comes back with the hamza in front of the lam */
+    /* a lam-alef ligature is stored as two pieces with a space between them.
+       Join only where the alef ends the word or the lam starts one, so a real
+       word break like "كل ساعة" or "معدل التنفس" is left alone. */
+    out = out.replace(/\u0644\s+([\u0627\u0623\u0625\u0622])(?=[\s\u060C\u061B.:\u061F!?()«»]|$)/g, "\u0644$1");
+    out = out.replace(/(^|[\s\u060C\u061B.:\u061F!?()«»])\u0644\s+([\u0627\u0623\u0625\u0622])/g, "$1\u0644$2");
+    out = out.replace(/(^|\s)\u0627\u0644\s+([\u0623\u0625\u0622])/g, "$1\u0627\u0644$2");
     out = out.replace(/\u0627([\u0623\u0625\u0622])\u0644/g, "\u0627\u0644$1");
     return out;
   }
@@ -600,7 +624,7 @@
      each side, otherwise the cell renderer flips them */
   function markNumbers(text) {
     if (!ARABIC_LETTER_RE.test(text)) return text;
-    return text.replace(/([0-9\u0660-\u0669][0-9\u0660-\u0669.,\/:]*[%\u066A]?)/g, "\u200F$1\u200F");
+    return text.replace(/([0-9\u0660-\u0669][0-9\u0660-\u0669.,\/:]*[%\u066A]?)/g, "\u200E$1\u200E");
   }
 
   function toXlsx(file) {
