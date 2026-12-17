@@ -1165,5 +1165,5 @@
 
   window.OfficeWrite = { toDocx: toDocx, toXlsx: toXlsx, toPptx: toPptx,
     toDocxScanned: toDocxScanned, toPptxScanned: toPptxScanned,
-    renderPageImages: renderPageImages, extractPages: extractPages };
+    renderPageImages: renderPageImages, extractPages: extractPages, lineText: lineText };
 })();

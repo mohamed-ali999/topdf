@@ -489,13 +489,51 @@
 
   /* the same line assembly the Word path uses: it keeps Arabic in its logical
      order, unlike the raw glyph strings pdf.js hands back */
+  /* A line inside a table keeps its cells apart instead of running the words
+     of one cell into the next one. */
+  function pdfLineText(l) {
+    var cells = (l.cells || []).filter(Boolean);
+    if (cells.length > 1) {
+      var arabic = /[\u0600-\u06FF]/.test(cells.map(function (c) { return c.t; }).join(" "));
+      cells.sort(function (a, b) { return arabic ? b.x0 - a.x0 : a.x0 - b.x0; });
+      return cells.map(function (c) { return c.t; }).join(" | ");
+    }
+    /* no table frame around it, but a wide empty strip inside the line is
+       still a cell border a reader would see */
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; })
+      .sort(function (a, b) { return a.x - b.x; });
+    if (items.length > 1) {
+      var chunks = [], cur = [];
+      items.forEach(function (o) {
+        if (!cur.length) { cur.push(o); return; }
+        var prev = cur[cur.length - 1];
+        if (o.x - prev.x1 >= 12) { chunks.push(cur); cur = [o]; } else cur.push(o);
+      });
+      if (cur.length) chunks.push(cur);
+      if (chunks.length > 1) {
+        var parts = chunks.map(function (c) {
+          var x0 = c[0].x, x1 = c[c.length - 1].x1;
+          var ct = (window.OfficeWrite && window.OfficeWrite.lineText)
+            ? window.OfficeWrite.lineText(c) : c.map(function (o) { return o.s; }).join("");
+          return { t: String(ct).replace(/\s+/g, " ").trim(), x0: x0, x1: x1 };
+        }).filter(function (c) { return c.t; });
+        if (parts.length > 1) {
+          var ar = /[\u0600-\u06FF]/.test(parts.map(function (c) { return c.t; }).join(" "));
+          parts.sort(function (a, b) { return ar ? b.x0 - a.x0 : a.x0 - b.x0; });
+          return parts.map(function (c) { return c.t; }).join(" | ");
+        }
+      }
+    }
+    return (l.text || "").trim();
+  }
+
   function pdfLogicalPages(file) {
     return loadScript("./office-write.js?v=10").then(function () {
       if (!window.OfficeWrite || !window.OfficeWrite.extractPages) throw new Error("conv_failed");
       return window.OfficeWrite.extractPages(file);
     }).then(function (pages) {
       return pages.map(function (pg) {
-        return (pg.lines || []).map(function (l) { return (l.text || "").trim(); }).filter(Boolean);
+        return (pg.lines || []).map(pdfLineText).filter(Boolean);
       });
     });
   }
