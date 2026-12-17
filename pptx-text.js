@@ -86,7 +86,7 @@
 
   function pt(emu) { return (parseFloat(emu) || 0) / EMU; }
 
-  function readShape(sp) {
+  function readShape(sp, layoutBoxes) {
     var spPr = child(sp, "spPr");
     var xfrm = child(spPr, "xfrm");
     var off = xfrm ? child(xfrm, "off") : null, ext = xfrm ? child(xfrm, "ext") : null;
@@ -96,6 +96,15 @@
       w: ext ? pt(ext.getAttribute("cx")) : 0,
       h: ext ? pt(ext.getAttribute("cy")) : 0
     };
+    if ((!box.w || !box.h) && layoutBoxes) {
+      var phm = descendants(sp, "ph")[0];
+      if (phm) {
+        var key = phm.getAttribute("idx");
+        var tkey = phm.getAttribute("type");
+        var inherited = (key !== null && layoutBoxes.byIdx[key]) || (tkey && layoutBoxes.byType[tkey]) || null;
+        if (inherited) { box.x = inherited.x; box.y = inherited.y; box.w = inherited.w; box.h = inherited.h; }
+      }
+    }
     if (!box.w || !box.h) {
       /* a placeholder inherits its place from the layout; without the xfrm in
          the slide we give it the usual title or body box of a slide */
@@ -185,6 +194,28 @@
     return { grid: grid, rows: rows, xfrm: xfrm };
   }
 
+  function layoutPlaceholders(xml) {
+    var out = { byIdx: {}, byType: {} };
+    var d = xmlDoc(xml);
+    var sps = d.getElementsByTagName("*"), i;
+    for (i = 0; i < sps.length; i++) {
+      var sp = sps[i];
+      if (sp.localName !== "sp") continue;
+      var ph = descendants(sp, "ph")[0];
+      if (!ph) continue;
+      var xfrm = descendants(sp, "xfrm")[0];
+      if (!xfrm) continue;
+      var off = child(xfrm, "off"), ext = child(xfrm, "ext");
+      if (!off || !ext) continue;
+      var box = { x: pt(off.getAttribute("x")), y: pt(off.getAttribute("y")),
+        w: pt(ext.getAttribute("cx")), h: pt(ext.getAttribute("cy")) };
+      var idx = ph.getAttribute("idx"), type = ph.getAttribute("type");
+      if (idx !== null) out.byIdx[idx] = box;
+      if (type) out.byType[type] = box;
+    }
+    return out;
+  }
+
   function parsePptx(bytes) {
     var zipRef = null;
     return window.JSZip.loadAsync(bytes).then(function (zip) {
@@ -228,21 +259,59 @@
           var f = pres.zip.file(path);
           if (!f) return;
           return f.async("string").then(function (xml) {
+            var relsPath = path.replace(/slides\//, "slides/_rels/") + ".rels";
+            var relsF = pres.zip.file(relsPath);
+            var layoutP = relsF ? relsF.async("string").then(function (rx) {
+              var rd = xmlDoc(rx), rs = rd.getElementsByTagName("Relationship"), target = null;
+              for (var i = 0; i < rs.length; i++) {
+                if (/slideLayout/.test(rs[i].getAttribute("Type") || "")) target = rs[i].getAttribute("Target");
+              }
+              if (!target) return null;
+              var lf = pres.zip.file(normPath("ppt/slides", target));
+              return lf ? lf.async("string").then(layoutPlaceholders) : null;
+            }) : Promise.resolve(null);
+            return layoutP.then(function (layoutBoxes) {
             var d = xmlDoc(xml), tree = descendants(d, "spTree")[0];
             var items = [];
-            if (tree) {
-              var kids = tree.children;
+            function collect(node, xf) {
+              var kids = node.children;
               for (var i = 0; i < kids.length; i++) {
                 var k = kids[i];
-                if (k.localName === "sp") items.push({ type: "text", shape: readShape(k) });
-                else if (k.localName === "pic") { var pic = readPic(k); if (pic) items.push({ type: "img", pic: pic }); }
-                else if (k.localName === "graphicFrame") {
+                if (k.localName === "sp") {
+                  var sh = readShape(k, layoutBoxes);
+                  sh.box = xf(sh.box);
+                  items.push({ type: "text", shape: sh });
+                } else if (k.localName === "pic") {
+                  var pic = readPic(k);
+                  if (pic) { if (pic.box) pic.box = xf(pic.box); items.push({ type: "img", pic: pic }); }
+                } else if (k.localName === "graphicFrame") {
                   var tb = readTableFrame(k);
-                  if (tb) items.push({ type: "table", table: tb, frame: k });
+                  if (tb) items.push({ type: "table", table: tb, frame: k, xf: xf });
+                } else if (k.localName === "grpSp") {
+                  /* shapes inside a group are positioned in the group's own
+                     coordinate space: map chOff/chExt onto off/ext */
+                  var gPr = child(k, "grpSpPr"), gx = gPr ? child(gPr, "xfrm") : null;
+                  var goff = gx ? child(gx, "off") : null, gext = gx ? child(gx, "ext") : null;
+                  var choff = gx ? child(gx, "chOff") : null, chext = gx ? child(gx, "chExt") : null;
+                  var nxf = xf;
+                  if (goff && gext && chext) {
+                    var ox = pt(goff.getAttribute("x")), oy = pt(goff.getAttribute("y"));
+                    var ew = pt(gext.getAttribute("cx")), eh = pt(gext.getAttribute("cy"));
+                    var cx0 = choff ? pt(choff.getAttribute("x")) : 0, cy0 = choff ? pt(choff.getAttribute("y")) : 0;
+                    var cw = pt(chext.getAttribute("cx")) || ew, ch = pt(chext.getAttribute("cy")) || eh;
+                    var sx = cw ? ew / cw : 1, sy = ch ? eh / ch : 1;
+                    nxf = function (b) {
+                      var m = { x: ox + (b.x - cx0) * sx, y: oy + (b.y - cy0) * sy, w: b.w * sx, h: b.h * sy };
+                      return xf(m);
+                    };
+                  }
+                  collect(k, nxf);
                 }
               }
             }
-            out.push({ items: items, relsPath: path.replace(/slides\//, "slides/_rels/") + ".rels" });
+            if (tree) collect(tree, function (b) { return b; });
+            out.push({ items: items, relsPath: relsPath });
+            });
           });
         });
       });

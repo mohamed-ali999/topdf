@@ -90,8 +90,8 @@
         });
         var rt = rIts.length ? lineText(rIts).replace(/\s+/g, " ").trim() : "";
         var lt = lIts.length ? lineText(lIts).replace(/\s+/g, " ").trim() : "";
-        if (rt) right.push({ text: rt, cells: null });
-        if (lt) left.push({ text: lt, cells: null });
+        if (rt) right.push({ text: rt, cells: null, runs: [] });
+        if (lt) left.push({ text: lt, cells: null, runs: [] });
       });
       if (right.length >= 4 && left.length >= 4) {
         return { width: pageWidth, bands: [], lines: right.concat(left) };
@@ -107,7 +107,11 @@
       for (var t = 0; t < tables.length; t++) {
         if (idx >= tables[t].from && idx <= tables[t].to) edges = tables[t].edges;
       }
-      lines.push({ text: text, cells: edges ? cellsFor(r.items, edges) : null });
+      lines.push({
+        text: text,
+        cells: edges ? cellsFor(r.items, edges) : null,
+        items: r.items
+      });
     });
     return { width: pageWidth, bands: [], lines: lines };
   }
@@ -629,6 +633,88 @@
     return text.replace(/([0-9][0-9.,\/:]*[%]?)/g, "\u200E$1\u200E");
   }
 
+  /* Columns for a sheet: where word groups keep starting on several lines.
+     Runs are first merged into groups by their gaps, so a PDF that hands back
+     one glyph at a time still produces words and columns, not letters. */
+  function lineSegments(items) {
+    var sorted = items.slice().sort(function (a, b) { return a.x - b.x; });
+    var segs = [], cur = null;
+    sorted.forEach(function (o) {
+      if (!o.s.length) return;
+      if (!cur) { cur = [o]; return; }
+      var prev = cur[cur.length - 1];
+      var gap = o.x - prev.x1;
+      var limit = Math.max(1.6, Math.min(6, (prev.h || 10) * 0.28));
+      if (gap <= limit) cur.push(o);
+      else { segs.push(cur); cur = [o]; }
+    });
+    if (cur) segs.push(cur);
+    return segs;
+  }
+
+  function pageColumns(lines) {
+    var starts = [];
+    lines.forEach(function (l) {
+      lineSegments(l.items || []).forEach(function (seg) {
+        if (!lineText(seg).replace(/\s+/g, "").length) return;
+        starts.push(seg[0].x);
+      });
+    });
+    if (starts.length < 3) return [];
+    starts.sort(function (a, b) { return a - b; });
+    var clusters = [];
+    starts.forEach(function (x) {
+      var last = clusters[clusters.length - 1];
+      if (last && x - last.sum / last.n < 22) { last.sum += x; last.n++; }
+      else clusters.push({ sum: x, n: 1 });
+    });
+    var need = Math.max(2, Math.round(lines.length * 0.3));
+    return clusters.filter(function (c) { return c.n >= need; }).map(function (c) { return c.sum / c.n; });
+  }
+
+  function colIndexFor(x, cols) {
+    var idx = 0;
+    for (var c = 0; c < cols.length; c++) {
+      var lo = c === 0 ? cols[0] - 14 : (cols[c - 1] + cols[c]) / 2;
+      if (x >= lo) idx = c;
+    }
+    return idx;
+  }
+
+  function rowFromItems(line, cols, rtl) {
+    /* a row is split at the gaps a reader would call cell borders: a wide
+       empty strip inside the line. A normal paragraph has no such strip, so
+       it stays one cell instead of leaking into the other columns. */
+    var items = (line.items || []).slice().sort(function (a, b) { return a.x - b.x; });
+    var chunks = [], cur = [];
+    items.forEach(function (o) {
+      if (!o.s.length) return;
+      if (!cur.length) { cur.push(o); return; }
+      var prev = cur[cur.length - 1];
+      if (o.x - prev.x1 >= 12) { chunks.push(cur); cur = [o]; }
+      else cur.push(o);
+    });
+    if (cur.length) chunks.push(cur);
+    if (chunks.length < 2) return null;
+    var cells = [];
+    for (var i = 0; i < cols.length; i++) cells.push("");
+    chunks.forEach(function (ch) {
+      var txt = lineText(ch).replace(/\s+/g, " ").trim();
+      if (!txt) return;
+      var idx = 0, best = Infinity;
+      for (var c = 0; c < cols.length; c++) {
+        var d = Math.abs(ch[0].x - cols[c]);
+        if (d < best) { best = d; idx = c; }
+      }
+      cells[idx] = cells[idx] ? cells[idx] + " " + txt : txt;
+    });
+    var filled = 0;
+    cells.forEach(function (c) { if (c) filled++; });
+    if (filled < 2) return null;
+    if (rtl) cells.reverse();
+    return cells;
+  }
+
   function toXlsx(file) {
     return Promise.all([extractPages(file), zipLib()]).then(function (r) {
       var pages = r[0].filter(function (pg) {
@@ -636,16 +722,26 @@
       }), JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
       var rows = [], maxCol = 1;
+      var allText = pages.map(function (pg) {
+        return pg.lines.map(function (l) { return l.text; }).join(" ");
+      }).join(" ");
+      var arabicCount = (allText.match(/[\u0600-\u06FF]/g) || []).length;
+      var latinCount = (allText.match(/[A-Za-z]/g) || []).length;
+      var rtlPage = arabicCount > latinCount;
       pages.forEach(function (pg, i) {
         if (pages.length > 1) rows.push(["صفحة " + (i + 1)]);
+        var cols = pageColumns(pg.lines);
         pg.lines.forEach(function (l) {
-          var filled = 0, cells;
-          if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
-          if (l.cells && filled >= 2) {
-            cells = l.cells.map(function (c) { return c ? c.t : ""; });
-            while (cells.length && cells[cells.length - 1] === "") cells.pop();
-          } else {
-            cells = [l.text];
+          var cells = cols.length >= 2 ? rowFromItems(l, cols, rtlPage) : null;
+          if (!cells) {
+            var filled = 0;
+            if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
+            if (l.cells && filled >= 2) {
+              cells = l.cells.map(function (c) { return c ? c.t : ""; });
+              while (cells.length && cells[cells.length - 1] === "") cells.pop();
+            } else {
+              cells = [l.text];
+            }
           }
           if (cells.length > maxCol) maxCol = cells.length;
           rows.push(cells);

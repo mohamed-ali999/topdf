@@ -375,7 +375,7 @@
   /* PowerPoint -> PDF with a real text layer: slides keep their size and every
      text box keeps its place. Falls back to the image renderer if it fails. */
   function convertPptxRich(file) {
-    return loadScript("./pptx-text.js?v=4").then(function () {
+    return loadScript("./pptx-text.js?v=5").then(function () {
       if (!window.PptxText) throw new Error("lib_failed");
       return window.PptxText.toPdf(file);
     }).catch(function () {
@@ -465,7 +465,7 @@
       var any = res.pages.some(function (t) { return t && t.trim(); });
       if (!any) throw new Error("empty_file");
       say("بنكتب الملف…", "busy");
-      return loadScript("./office-write.js?v=9").then(function () {
+      return loadScript("./office-write.js?v=10").then(function () {
         if (kind === "docx") return window.OfficeWrite.toDocxScanned(file, res.pages, withImages);
         if (kind === "pptx") return window.OfficeWrite.toPptxScanned(file, res.pages, withImages);
         var txt = res.pages.map(function (t, i) { return "صفحة " + (i + 1) + "\n\n" + (t || ""); }).join("\n\n\n");
@@ -490,7 +490,7 @@
   /* the same line assembly the Word path uses: it keeps Arabic in its logical
      order, unlike the raw glyph strings pdf.js hands back */
   function pdfLogicalPages(file) {
-    return loadScript("./office-write.js?v=9").then(function () {
+    return loadScript("./office-write.js?v=10").then(function () {
       if (!window.OfficeWrite || !window.OfficeWrite.extractPages) throw new Error("conv_failed");
       return window.OfficeWrite.extractPages(file);
     }).then(function (pages) {
@@ -513,7 +513,7 @@
   }
 
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=9").then(function () {
+    return loadScript("./office-write.js?v=10").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
       if (kind === "docx") return window.OfficeWrite.toDocx(file);
       if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);
