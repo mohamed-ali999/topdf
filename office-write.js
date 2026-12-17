@@ -664,7 +664,7 @@
       '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
   }
 
-  function docxBlocks(pg) {
+  function docxBlocks(pg, images, ridFor) {
     var blocks = [];
     var bodySize = pageBodySize(pg);
     var widest = 0;
@@ -680,6 +680,8 @@
         for (var i = 0; i < pg.lines.length; i++) if (pg.lines[i] === row.line) inTable[i] = true;
       });
     });
+    var pending = (images || []).slice().sort(function (a, b) { return a.y - b.y; });
+    var imgId = 1;
     var gi = 0;
     pg.lines.forEach(function (l, i) {
       if (groups[gi] && groups[gi].lines[0].line === l) {
@@ -688,20 +690,131 @@
         return;
       }
       if (inTable[i]) return;
+      while (pending.length && l.items && l.items.length && l.items[0].y <= pending[0].y) {
+        var im = pending.shift();
+        blocks.push(docxImage(im, ridFor(im), imgId++, "center"));
+      }
       blocks.push(docxParagraph(l, bodySize, lineAlign(l, pg.width, widest)));
     });
+    while (pending.length) {
+      var rest = pending.shift();
+      blocks.push(docxImage(rest, ridFor(rest), imgId++, "center"));
+    }
     return blocks;
   }
 
+  /* Images on a page, with the place the PDF drew them: the operator list
+     carries a transform around every painted image, and the image data comes
+     from the page's object store. */
+  function extractImages(file, maxPages) {
+    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
+      var lib = r[0], OPS = lib.OPS;
+      return lib.getDocument({ data: r[1] }).promise.then(function (doc) {
+        var out = [], chain = Promise.resolve(), total = Math.min(doc.numPages, maxPages || 60);
+        for (var i = 1; i <= total; i++) (function (n) {
+          chain = chain.then(function () {
+            return doc.getPage(n).then(function (pg) {
+              var vp = pg.getViewport({ scale: 1 });
+              return pg.getOperatorList().then(function (ops) {
+                var found = [], waits = [];
+                var stack = [], ctm = [1, 0, 0, 1, 0, 0];
+                function mul(m, t) {
+                  return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1],
+                    m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3],
+                    m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]];
+                }
+                for (var k = 0; k < ops.fnArray.length; k++) {
+                  var fn = ops.fnArray[k], args = ops.argsArray[k];
+                  if (fn === OPS.save) stack.push(ctm.slice());
+                  else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+                  else if (fn === OPS.transform) ctm = mul(ctm, args);
+                  else if (fn === OPS.paintImageXObject || fn === OPS.paintJpegXObject) {
+                    var name = args[0];
+                    var m = ctm.slice();
+                    var w = Math.hypot(m[0], m[1]), h = Math.hypot(m[2], m[3]);
+                    /* line positions are measured from the bottom of the page */
+                    var x = m[4], y = m[5] + h;
+                    if (w < 6 || h < 6) continue;
+                    found.push({ name: name, x: x, y: y, w: w, h: h, page: n });
+                  }
+                }
+                found.forEach(function (im) {
+                  waits.push(new Promise(function (resolve) {
+                    var done = false;
+                    function take(img) {
+                      if (done || !img || !img.width) return resolve();
+                      done = true;
+                      try {
+                        var cv = document.createElement("canvas");
+                        cv.width = img.width; cv.height = img.height;
+                        var ctx = cv.getContext("2d");
+                        if (img.bitmap) {
+                          ctx.drawImage(img.bitmap, 0, 0);
+                        } else if (img.data && img.data.length) {
+                          var id = ctx.createImageData(img.width, img.height);
+                          id.data.set(img.data);
+                          ctx.putImageData(id, 0, 0);
+                        } else return resolve();
+                        im.dataUrl = cv.toDataURL("image/png");
+                      } catch (e) { return resolve(); }
+                      resolve();
+                    }
+                    try {
+                      var got = pg.objs.get(im.name);
+                      if (got) return take(got);
+                      pg.objs.get(im.name, take);
+                      setTimeout(function () { if (!done) resolve(); }, 3000);
+                    } catch (e) { resolve(); }
+                  }));
+                });
+                return Promise.all(waits).then(function () {
+                  out.push({ page: n, images: found.filter(function (im) { return im.dataUrl; }) });
+                });
+              });
+            });
+          });
+        })(i);
+        return chain.then(function () { return out; });
+      });
+    });
+  }
+
+  var IMG_NS = ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+    ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+    ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+
+  function docxImage(im, rid, id, align) {
+    var cx = Math.round(im.w * 12700), cy = Math.round(im.h * 12700);
+    return '<w:p><w:pPr><w:jc w:val="' + (align || "center") + '"/></w:pPr><w:r><w:drawing>' +
+      '<wp:inline distT="0" distB="0" distL="0" distR="0"' + IMG_NS + '>' +
+      '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + id + '" name="صورة' + id + '"/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic><pic:nvPicPr><pic:cNvPr id="' + id + '" name="صورة' + id + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
+      '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+  }
+
   function toDocx(file) {
-    return Promise.all([extractPages(file), zipLib()]).then(function (r) {
+    return Promise.all([extractPages(file), zipLib(), extractImages(file).catch(function () { return []; })]).then(function (r) {
       var pages = r[0].filter(function (pg) {
         return pg.lines.some(function (l) { return l.text.replace(/\s+/g, "").length; });
-      }), JSZip = r[1];
+      }), JSZip = r[1], images = r[2] || [];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
       /* the page number belongs in the footer, not as a line of the page */
-      var body = pages.map(function (pg) {
-        return docxBlocks(pg).join("");
+      var media = [], rels = [], imgSeq = 0;
+      function ridFor(im) {
+        imgSeq++;
+        var name = "image" + imgSeq + ".png";
+        media.push({ name: name, dataUrl: im.dataUrl });
+        var rid = "rIdImg" + imgSeq;
+        rels.push('<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + name + '"/>');
+        return rid;
+      }
+      var body = pages.map(function (pg, pi) {
+        var imgs = (images[pi] && images[pi].images) || [];
+        return docxBlocks(pg, imgs, ridFor).join("");
       }).join('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
@@ -711,12 +824,17 @@
         '</w:sectPr></w:body></w:document>';
       var zip = new JSZip();
       zip.file("[Content_Types].xml", CONTENT_TYPES_DOCX.replace('</Types>',
+        '<Default Extension="png" ContentType="image/png"/>' +
         '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
       zip.file("_rels/.rels", RELS_DOCX);
       zip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        rels.join("") +
         '</Relationships>');
+      media.forEach(function (m) {
+        zip.file("word/media/" + m.name, m.dataUrl.split(",")[1], { base64: true });
+      });
       zip.file("word/footer1.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
         '<w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>' +
