@@ -369,6 +369,17 @@
     });
   }
 
+  /* Excel -> PDF with a real text layer: the sheet is drawn as a grid of real
+     cells, right to left. Falls back to the image renderer if it fails. */
+  function convertXlsxRich(file) {
+    return loadScript("./xlsx-text.js?v=1").then(function () {
+      if (!window.XlsxText) throw new Error("lib_failed");
+      return window.XlsxText.toPdf(file);
+    }).catch(function () {
+      return convertOfficeLocal(file);
+    });
+  }
+
   function convertOfficeLocal(file) {
     return loadScript("./office.js?v=1").then(function () {
       if (!window.OfficePdf) throw new Error("conv_failed");
@@ -442,6 +453,7 @@
             var nm3 = (files[0].name || "").toLowerCase();
             var deck = /\.(pptx|ppt)$/.test(nm3);
             if (!deck && /\.docx$/.test(nm3)) return convertDocxRich(files[0]);
+            if (!deck && /\.xlsx$/.test(nm3)) return convertXlsxRich(files[0]);
             if (!deck) return convertOfficeLocal(files[0]);
             if (code === "service_not_configured" || code === "rate_limited") return convertOfficeLocal(files[0]);
             throw e;
