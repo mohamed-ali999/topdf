@@ -102,7 +102,7 @@
           chain = chain.then(function () {
             return doc.getPage(n).then(function (pg) {
               var vp = pg.getViewport({ scale: 1 });
-              return Promise.all([pg.getTextContent(), textColors(pg, lib).catch(function () { return []; })]).then(function (res) {
+              return Promise.all([pg.getTextContent(), textColors(pg, lib).catch(function () { return []; }), pageDots(pg, vp, lib.OPS)]).then(function (res) {
                 var tc = res[0], marks = res[1] || [];
                 var drawn = tc.items.filter(function (x) { return x.str && x.str.length; });
                 if (marks.length === drawn.length) {
@@ -116,7 +116,7 @@
                     if (m && m.color) it.color = m.color;
                   });
                 }
-                pages.push(buildPage(tc.items, vp.width));
+                pages.push(buildPage(tc.items, vp.width, res[2] || []));
               });
             });
           });
@@ -126,9 +126,85 @@
     });
   }
 
+  /* A list bullet is often painted as a small filled circle instead of a
+     character, so no amount of text reading finds it. These are the dots. */
+  function pageDots(pg, vp, OPS) {
+    OPS = OPS || {};
+    return pg.getOperatorList().then(function (ol) {
+      var fn = ol.fnArray, args = ol.argsArray, boxes = [], cur = null, maxY = 0;
+      for (var i = 0; i < fn.length; i++) {
+        var f = fn[i];
+        if (f === OPS.constructPath) {
+          var ops = args[i][0] || [], coords = args[i][1] || [], k = 0, sub = null, subs = [];
+          for (var oi = 0; oi < ops.length; oi++) {
+            var op = ops[oi];
+            if (op === OPS.moveTo) {
+              if (sub) subs.push(sub);
+              sub = { xs: [], ys: [] };
+              if (k + 1 < coords.length) { sub.xs.push(coords[k]); sub.ys.push(coords[k + 1]); }
+              k += 2;
+            } else if (op === OPS.lineTo) {
+              if (!sub) sub = { xs: [], ys: [] };
+              if (k + 1 < coords.length) { sub.xs.push(coords[k]); sub.ys.push(coords[k + 1]); }
+              k += 2;
+            } else if (op === OPS.curveTo) {
+              if (!sub) sub = { xs: [], ys: [] };
+              for (var c6 = 0; c6 < 6 && k + 1 < coords.length; c6 += 2) { sub.xs.push(coords[k + c6]); sub.ys.push(coords[k + c6 + 1]); }
+              k += 6;
+            } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
+              if (!sub) sub = { xs: [], ys: [] };
+              for (var c4 = 0; c4 < 4 && k + 1 < coords.length; c4 += 2) { sub.xs.push(coords[k + c4]); sub.ys.push(coords[k + c4 + 1]); }
+              k += 4;
+            } else if (op === OPS.rectangle) {
+              if (!sub) sub = { xs: [], ys: [] };
+              if (k + 3 < coords.length) {
+                sub.xs.push(coords[k], coords[k] + coords[k + 2]);
+                sub.ys.push(coords[k + 1], coords[k + 1] + coords[k + 3]);
+              }
+              k += 4;
+            }
+          }
+          if (sub) subs.push(sub);
+          cur = [];
+          subs.forEach(function (sb) {
+            if (sb.xs.length < 2) return;
+            var bx0 = Math.min.apply(null, sb.xs), bx1 = Math.max.apply(null, sb.xs);
+            var by0 = Math.min.apply(null, sb.ys), by1 = Math.max.apply(null, sb.ys);
+            if (by1 > maxY) maxY = by1;
+            cur.push({ w: bx1 - bx0, h: by1 - by0, cx: (bx0 + bx1) / 2, cy: (by0 + by1) / 2 });
+          });
+        } else if (f === OPS.fill || f === OPS.eoFill) {
+          if (cur) boxes = boxes.concat(cur);
+          cur = null;
+        } else if (f === OPS.stroke || f === OPS.endPath) {
+          cur = null;
+        }
+      }
+      /* the path coordinates carry the page's own scale, which differs from
+         one PDF to the next: measure it against the page height before
+         deciding what counts as a dot */
+      var scale = maxY > 0 ? maxY / (vp.height || 842) : 1;
+      if (!isFinite(scale) || scale <= 0) scale = 1;
+      var dots = [];
+      boxes.forEach(function (b) {
+        var w = b.w / scale, h = b.h / scale;
+        if (w >= 1.2 && w <= 9 && h >= 1.2 && h <= 9 && Math.abs(w - h) <= Math.max(w, h) * 0.45) {
+          dots.push({ w: w, h: h, x: b.cx / scale, yTop: vp.height - b.cy / scale, scale: scale });
+        }
+      });
+      return dots;
+    }).catch(function () { return []; });
+  }
+
   /* A page comes back as lines; a line that sits on table columns also carries
      its cells, which is what lets a table in the PDF stay a table. */
-  function buildPage(items, pageWidth) {
+  function rightEdge(l) {
+    var x1 = -1e9;
+    (l.items || []).forEach(function (o) { if (o.x1 > x1) x1 = o.x1; });
+    return x1;
+  }
+
+  function buildPage(items, pageWidth, dots) {
     var all = [], i;
     for (i = 0; i < items.length; i++) {
       var it = items[i];
@@ -185,10 +261,16 @@
       for (var t = 0; t < tables.length; t++) {
         if (idx >= tables[t].from && idx <= tables[t].to) edges = tables[t].edges;
       }
+      /* the bullet of a list is often drawn as its own item and lost while the
+         line text is assembled: remember it here so the paragraph can carry a
+         real "•" the reader will see */
+      var BULONE = /^[\u2022\u25CF\u25AA\u00B7\u25E6\uF0B7\uF0A7\uF0D8\uF0FC]$/;
+      var bulletItem = (r.items || []).some(function (o) { return BULONE.test(String(o.s || "").trim()); });
       lines.push({
         text: text,
         cells: edges ? cellsFor(r.items, edges) : null,
-        items: r.items
+        items: r.items,
+        bullet: bulletItem
       });
     });
     return { width: pageWidth, bands: [], lines: lines };
@@ -765,8 +847,11 @@
       text = text.replace(new RegExp("^[\\s\\u200E\\u200F]*" + BUL + "+[\\s\\u200E\\u200F]*"), "")
         .replace(new RegExp("[\\s\\u200E\\u200F]*" + BUL + "+[\\s\\u200E\\u200F]*$"), "");
     }
+    /* the marker is written as a plain "•" instead of a numbered list: a list
+       marker depends on numbering parts that some readers drop, and the PDF
+       itself draws a literal bullet, so the text keeps it */
+    if (!bullet && l.bullet) { bullet = true; }
     var pPr = '<w:pPr>' + (rtl ? '<w:bidi/>' : '') +
-      (bullet ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : '') +
       '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>' +
       (align ? '<w:jc w:val="' + align + '"/>' : "") +
       '</w:pPr>';
@@ -774,7 +859,10 @@
       if (bullet) r = { t: r.t.replace(new RegExp(BUL, "g"), "").replace(/^[\s\u200E\u200F]+|[\s\u200E\u200F]+$/g, ""), bold: r.bold, italic: r.italic, size: r.size, color: r.color };
       return r.t ? runXml(r.t, r) : "";
     }).join("");
-    return '<w:p>' + pPr + (runs || runXml(text, {})) + '</w:p>';
+    /* the marker goes in as its own run, so it survives even when the line's
+       own runs are rebuilt from the PDF text */
+    var mark = bullet ? runXml("\u2022  ", { size: Math.round(bodySize * 2) }) : "";
+    return '<w:p>' + pPr + mark + (runs || runXml(text, {})) + '</w:p>';
   }
 
   /* Where the lines of a page really are a table: three lines or more in a row
@@ -861,11 +949,14 @@
     var each = Math.round(9638 / n);
     var widths = [], k;
     for (k = 0; k < n; k++) widths.push(each);
+    var rtlTable = isRtl((group.lines[0].line.text || ""));
     var rows = group.lines.map(function (row) {
       var tds = "";
       var st = lineStyle(row.line.items, 0, bodySize);
+      var cells = row.cells.slice();
+      if (rtlTable) cells.reverse();
       for (var j = 0; j < n; j++) {
-        tds += docxCell(row.cells[j] ? row.cells[j].t : "", widths[j], st);
+        tds += docxCell(cells[j] ? cells[j].t : "", widths[j], st);
       }
       return '<w:tr>' + tds + '</w:tr>';
     }).join("");
@@ -1057,7 +1148,7 @@
       var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
         ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
-        body + '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter1"/>' +
+        body + '<w:sectPr>' +
         '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>' +
         '</w:sectPr></w:body></w:document>';
       var zip = new JSZip();
