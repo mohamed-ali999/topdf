@@ -249,38 +249,17 @@
   }
 
   function pdfToHtml(file) {
-    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
-      var lib = r[0];
-      return lib.getDocument({ data: r[1] }).promise.then(function (doc) {
-        var pagesHtml = [];
-        var chain = Promise.resolve();
-        var pages = Math.min(doc.numPages, 200);
-        for (var i = 1; i <= pages; i++) (function (n) {
-          chain = chain.then(function () {
-            return doc.getPage(n).then(function (page) { return page.getTextContent(); }).then(function (tc) {
-              var lines = {}, order = [];
-              tc.items.forEach(function (it) {
-                var y = Math.round(it.transform[5] / 3) * 3;
-                if (!lines[y]) { lines[y] = []; order.push(y); }
-                lines[y].push({ x: it.transform[4], s: it.str });
-              });
-              order.sort(function (a, b) { return b - a; });
-              var body = order.map(function (y) {
-                var t = lines[y].sort(function (a, b) { return a.x - b.x; }).map(function (o) { return o.s; }).join(" ").replace(/\s+/g, " ").trim();
-                return t ? "<p>" + t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>" : "";
-              }).join("\n");
-              pagesHtml.push('<section class="pdf-page" dir="auto"><h2>صفحة ' + n + "</h2>\n" + body + "</section>");
-            });
-          });
-        })(i);
-        return chain.then(function () {
-          var doc2 = "<!doctype html>\n<html lang=\"ar\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" +
-            baseName(file.name) + "</title>\n<style>body{font-family:system-ui,Tahoma,Arial,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.9;color:#111}" +
-            ".pdf-page{border-bottom:1px solid #e5e7eb;padding-bottom:1rem;margin-bottom:1.4rem}.pdf-page h2{font-size:.8rem;color:#6b7280;font-weight:600}</style>\n</head>\n<body>\n<h1>" +
-            baseName(file.name) + "</h1>\n" + pagesHtml.join("\n") + "\n</body>\n</html>";
-          return [{ blob: new Blob([doc2], { type: "text/html;charset=utf-8" }), name: baseName(file.name) + ".html", meta: pages + " صفحة" }];
-        });
-      });
+    return pdfLogicalPages(file).then(function (pages) {
+      var esc = function (t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
+      var pagesHtml = pages.map(function (lines, i) {
+        var body = lines.map(function (l) { return "<p>" + esc(l) + "</p>"; }).join("\n");
+        return '<section class="pdf-page" dir="auto"><h2>صفحة ' + (i + 1) + "</h2>\n" + body + "</section>";
+      }).join("\n");
+      var doc2 = "<!doctype html>\n<html lang=\"ar\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" +
+        baseName(file.name) + "</title>\n<style>body{font-family:system-ui,Tahoma,Arial,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.9;color:#111}" +
+        ".pdf-page{border-bottom:1px solid #e5e7eb;padding-bottom:1rem;margin-bottom:1.4rem}.pdf-page h2{font-size:.8rem;color:#6b7280;font-weight:600}</style>\n</head>\n<body>\n<h1>" +
+        baseName(file.name) + "</h1>\n" + pagesHtml + "\n</body>\n</html>";
+      return [{ blob: new Blob([doc2], { type: "text/html;charset=utf-8" }), name: baseName(file.name) + ".html", meta: pages.length + " صفحة" }];
     });
   }
 
@@ -374,7 +353,7 @@
   /* Word -> PDF with a real text layer. It falls back to the image renderer if
      anything in the new path fails, so a visitor never sees a dead end. */
   function convertDocxRich(file) {
-    return loadScript("./docx-text.js?v=4").then(function () {
+    return loadScript("./docx-text.js?v=5").then(function () {
       if (!window.DocxText) throw new Error("lib_failed");
       return window.DocxText.toPdf(file);
     }).catch(function () {
@@ -396,7 +375,7 @@
   /* PowerPoint -> PDF with a real text layer: slides keep their size and every
      text box keeps its place. Falls back to the image renderer if it fails. */
   function convertPptxRich(file) {
-    return loadScript("./pptx-text.js?v=3").then(function () {
+    return loadScript("./pptx-text.js?v=4").then(function () {
       if (!window.PptxText) throw new Error("lib_failed");
       return window.PptxText.toPdf(file);
     }).catch(function () {
@@ -486,7 +465,7 @@
       var any = res.pages.some(function (t) { return t && t.trim(); });
       if (!any) throw new Error("empty_file");
       say("بنكتب الملف…", "busy");
-      return loadScript("./office-write.js?v=8").then(function () {
+      return loadScript("./office-write.js?v=9").then(function () {
         if (kind === "docx") return window.OfficeWrite.toDocxScanned(file, res.pages, withImages);
         if (kind === "pptx") return window.OfficeWrite.toPptxScanned(file, res.pages, withImages);
         var txt = res.pages.map(function (t, i) { return "صفحة " + (i + 1) + "\n\n" + (t || ""); }).join("\n\n\n");
@@ -508,18 +487,33 @@
     });
   }
 
+  /* the same line assembly the Word path uses: it keeps Arabic in its logical
+     order, unlike the raw glyph strings pdf.js hands back */
+  function pdfLogicalPages(file) {
+    return loadScript("./office-write.js?v=9").then(function () {
+      if (!window.OfficeWrite || !window.OfficeWrite.extractPages) throw new Error("conv_failed");
+      return window.OfficeWrite.extractPages(file);
+    }).then(function (pages) {
+      return pages.map(function (pg) {
+        return (pg.lines || []).map(function (l) { return (l.text || "").trim(); }).filter(Boolean);
+      });
+    });
+  }
+
   function convertPdfToText(file) {
     return pdfTextStats(file).then(function (st) {
       if (st.perPage < OCR_MIN_CHARS) return ocrPdf(file, "txt", false);
-      var out = st.texts.map(function (t, i) {
-        return "صفحة " + (i + 1) + "\n\n" + t.split("\n").map(function (l) { return l.trim(); }).filter(Boolean).join("\n");
-      }).join("\n\n\n");
-      return [{ blob: new Blob([out], { type: "text/plain;charset=utf-8" }), name: baseName(file.name) + ".txt", meta: st.sampled + " صفحة" }];
+      return pdfLogicalPages(file).then(function (pages) {
+        var out = pages.map(function (lines, i) {
+          return "صفحة " + (i + 1) + "\n\n" + lines.join("\n");
+        }).join("\n\n\n");
+        return [{ blob: new Blob([out], { type: "text/plain;charset=utf-8" }), name: baseName(file.name) + ".txt", meta: pages.length + " صفحة" }];
+      });
     });
   }
 
   function convertPdfToOffice(file, kind) {
-    return loadScript("./office-write.js?v=8").then(function () {
+    return loadScript("./office-write.js?v=9").then(function () {
       if (!window.OfficeWrite) throw new Error("conv_failed");
       if (kind === "docx") return window.OfficeWrite.toDocx(file);
       if (kind === "xlsx") return window.OfficeWrite.toXlsx(file);

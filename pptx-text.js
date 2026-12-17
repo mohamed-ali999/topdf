@@ -96,6 +96,15 @@
       w: ext ? pt(ext.getAttribute("cx")) : 0,
       h: ext ? pt(ext.getAttribute("cy")) : 0
     };
+    if (!box.w || !box.h) {
+      /* a placeholder inherits its place from the layout; without the xfrm in
+         the slide we give it the usual title or body box of a slide */
+      var ph = descendants(sp, "ph")[0];
+      var kind = ph ? (ph.getAttribute("type") || "") : "";
+      var isTitle = /title/i.test(kind) || (ph && ph.getAttribute("idx") === "0");
+      if (isTitle) { box.x = pt(457200); box.y = pt(274320); box.w = pt(11277600); box.h = pt(1143000); }
+      else { box.x = pt(457200); box.y = pt(1600200); box.w = pt(11277600); box.h = pt(4800600); }
+    }
     var fillEl = child(spPr, "solidFill");
     var fill = fillEl ? hexColor(fillEl) : null;
     var tx = child(sp, "txBody");
@@ -244,8 +253,11 @@
   /* ---------- bidi ---------- */
   function classify(ch) {
     var c = ch.charCodeAt(0);
+    /* digits first: Arabic-Indic digits live inside the Arabic block but they
+       still run left to right, otherwise ١٩ comes out ٩١ */
+    if ((c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9)) return "ltr";
     if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return "rtl";
-    if (/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(ch)) return "ltr";
+    if (/[A-Za-z0-9]/.test(ch)) return "ltr";
     return "neutral";
   }
   function segmentsOf(text) {
@@ -439,6 +451,10 @@
                       return;
                     }
                     var sh = item.shape, b = sh.box;
+                    /* keep a box inside the slide even when the file gives it a
+                       width the page cannot hold */
+                    b.x = Math.max(0, Math.min(b.x, W - 60));
+                    b.w = Math.max(60, Math.min(b.w, W - b.x - 18));
                     if (sh.fill) {
                       page.drawRectangle({ x: b.x, y: H - b.y - b.h, width: b.w, height: b.h, color: rgb(sh.fill) });
                     }

@@ -279,8 +279,11 @@
   /* ---------- drawing ---------- */
   function classify(ch) {
     var c = ch.charCodeAt(0);
+    /* digits first: Arabic-Indic digits live inside the Arabic block but they
+       still run left to right, otherwise ١٩ comes out ٩١ */
+    if ((c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9)) return "ltr";
     if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return "rtl";
-    if (/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(ch)) return "ltr";
+    if (/[A-Za-z0-9]/.test(ch)) return "ltr";
     return "neutral";
   }
   function segmentsOf(text) {

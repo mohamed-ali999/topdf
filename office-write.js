@@ -1068,5 +1068,6 @@
   }
 
   window.OfficeWrite = { toDocx: toDocx, toXlsx: toXlsx, toPptx: toPptx,
-    toDocxScanned: toDocxScanned, toPptxScanned: toPptxScanned, renderPageImages: renderPageImages };
+    toDocxScanned: toDocxScanned, toPptxScanned: toPptxScanned,
+    renderPageImages: renderPageImages, extractPages: extractPages };
 })();
