@@ -5,7 +5,7 @@
 (function () {
   var A4W = 595.28, A4H = 841.89, DEFAULT_MARGIN = 56;
   var INK = [0.078, 0.078, 0.086], ACCENT = [0.760, 0.094, 0.106];
-  var readyP = null, sansBytes = null, naskhBytes = null;
+  var readyP = null, sansBytes = null, naskhBytes = null, fkSans = null, fkNaskh = null;
   var SERIF_ARABIC = /naskh|amiri|traditional|simplified|times|serif|andalus|sakkal|diwani/i;
 
   function loadScript(src) {
@@ -39,6 +39,10 @@
       .then(function (b) {
         sansBytes = b[0];
         naskhBytes = b[1] || b[0];
+        try {
+          fkSans = window.fontkit.create(new Uint8Array(sansBytes));
+          fkNaskh = window.fontkit.create(new Uint8Array(naskhBytes));
+        } catch (e) { fkSans = fkNaskh = null; }
         return b[0];
       });
     return readyP;
@@ -312,6 +316,27 @@
     return out.filter(function (s) { return s.text.length; });
   }
 
+  function hasGlyph(fk, ch) {
+    if (!fk || !fk.hasGlyphForCodePoint) return true;
+    try { return !!fk.hasGlyphForCodePoint(ch.codePointAt(0)); } catch (e) { return true; }
+  }
+  /* a serif Arabic run keeps its shaping, but punctuation it cannot draw (a
+     hyphen, a dot) falls back to the sans face instead of a missing glyph */
+  function drawUnits(segs, serif) {
+    var out = [];
+    segs.forEach(function (s) {
+      if (s.dir !== "rtl" || !serif) { out.push({ dir: s.dir, text: s.text, serif: false }); return; }
+      var cur = "", covered = null;
+      for (var i = 0; i < s.text.length; i++) {
+        var ch = s.text.charAt(i), ok = hasGlyph(fkNaskh, ch);
+        if (covered === null || ok === covered) { cur += ch; covered = ok; }
+        else { out.push({ dir: "rtl", text: cur, serif: covered }); cur = ch; covered = ok; }
+      }
+      if (cur) out.push({ dir: "rtl", text: cur, serif: covered });
+    });
+    return out;
+  }
+
   function toPdf(file) {
     return Promise.all([ready(), readBytes(file)]).then(function (r) {
       var PDFLib = window.PDFLib;
@@ -353,17 +378,17 @@
               var pg = opts.page || page, baseY = opts.y === undefined ? y : opts.y;
               var leftLimit = opts.left !== undefined ? opts.left : ML;
               var rightLimit = opts.right !== undefined ? opts.right : PAGE_W_DOC - MR;
-              var segs = segmentsOf(text);
+              var segs = drawUnits(segmentsOf(text), opts.serif);
               if (!segs.length) return;
               var ws = segs.map(function (s) {
-                return s.dir === "space" ? width(" ", size, fontSans) : width(s.text, size, fFor(s, opts.serif));
+                return s.dir === "space" ? width(" ", size, fontSans) : width(s.text, size, fFor(s, s.serif));
               });
               var total = ws.reduce(function (a, b) { return a + b; }, 0);
               var avail = rightLimit - leftLimit, sz = size;
               if (total > avail && avail > 0) {
                 sz = size * avail / total;
                 ws = segs.map(function (s) {
-                  return s.dir === "space" ? width(" ", sz, fontSans) : width(s.text, sz, fFor(s, opts.serif));
+                  return s.dir === "space" ? width(" ", sz, fontSans) : width(s.text, sz, fFor(s, s.serif));
                 });
                 total = ws.reduce(function (a, b) { return a + b; }, 0);
               }
@@ -383,7 +408,7 @@
                 gi = gj;
               }
               for (var i = 0; i < segs.length; i++) {
-                var x = xs[i], f = fFor(segs[i], opts.serif);
+                var x = xs[i], f = fFor(segs[i], segs[i].serif);
                 if (segs[i].dir === "ltr") {
                   var cx = x;
                   for (var ci = 0; ci < segs[i].text.length; ci++) {

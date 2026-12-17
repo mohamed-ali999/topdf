@@ -3,7 +3,7 @@
    Arabic is shaped and drawn right to left. Falls back to the image renderer. */
 (function () {
   var INK = [0.078, 0.078, 0.086];
-  var readyP = null, sansBytes = null, naskhBytes = null;
+  var readyP = null, sansBytes = null, naskhBytes = null, fkSans = null, fkNaskh = null;
   var SERIF_ARABIC = /naskh|amiri|traditional|simplified|times|serif|andalus|sakkal|diwani/i;
   var EMU = 12700; /* per point */
 
@@ -35,7 +35,15 @@
           fetchFont("./arabic-naskh.ttf?v=1").catch(function () { return null; })
         ]);
       })
-      .then(function (b) { sansBytes = b[0]; naskhBytes = b[1] || b[0]; return b[0]; });
+      .then(function (b) {
+        sansBytes = b[0];
+        naskhBytes = b[1] || b[0];
+        try {
+          fkSans = window.fontkit.create(new Uint8Array(sansBytes));
+          fkNaskh = window.fontkit.create(new Uint8Array(naskhBytes));
+        } catch (e) { fkSans = fkNaskh = null; }
+        return b[0];
+      });
     return readyP;
   }
   function readBytes(file) {
@@ -262,6 +270,25 @@
     return out.filter(function (s) { return s.text.length; });
   }
 
+  function hasGlyph(fk, ch) {
+    if (!fk || !fk.hasGlyphForCodePoint) return true;
+    try { return !!fk.hasGlyphForCodePoint(ch.codePointAt(0)); } catch (e) { return true; }
+  }
+  function drawUnits(segs, serif) {
+    var out = [];
+    segs.forEach(function (s) {
+      if (s.dir !== "rtl" || !serif) { out.push({ dir: s.dir, text: s.text, serif: false }); return; }
+      var cur = "", covered = null;
+      for (var i = 0; i < s.text.length; i++) {
+        var ch = s.text.charAt(i), ok = hasGlyph(fkNaskh, ch);
+        if (covered === null || ok === covered) { cur += ch; covered = ok; }
+        else { out.push({ dir: "rtl", text: cur, serif: covered }); cur = ch; covered = ok; }
+      }
+      if (cur) out.push({ dir: "rtl", text: cur, serif: covered });
+    });
+    return out;
+  }
+
   function toPdf(file) {
     return Promise.all([ready(), readBytes(file)]).then(function (r) {
       var PDFLib = window.PDFLib;
@@ -292,17 +319,17 @@
             }
 
             function drawLine(page, text, size, color, opts) {
-              var segs = segmentsOf(text);
+              var segs = drawUnits(segmentsOf(text), opts.serif);
               if (!segs.length) return;
               var ws = segs.map(function (s) {
-                return s.dir === "space" ? width(" ", size, fontSans) : width(s.text, size, fFor(s, opts.serif));
+                return s.dir === "space" ? width(" ", size, fontSans) : width(s.text, size, fFor(s, s.serif));
               });
               var total = ws.reduce(function (a, b) { return a + b; }, 0);
               var avail = opts.right - opts.left, sz = size;
               if (total > avail && avail > 0) {
                 sz = size * avail / total;
                 ws = segs.map(function (s) {
-                  return s.dir === "space" ? width(" ", sz, fontSans) : width(s.text, sz, fFor(s, opts.serif));
+                  return s.dir === "space" ? width(" ", sz, fontSans) : width(s.text, sz, fFor(s, s.serif));
                 });
                 total = ws.reduce(function (a, b) { return a + b; }, 0);
               }
@@ -322,7 +349,7 @@
                 gi = gj;
               }
               for (var i = 0; i < segs.length; i++) {
-                var x = xs[i], f = fFor(segs[i], opts.serif);
+                var x = xs[i], f = fFor(segs[i], segs[i].serif);
                 if (segs[i].dir === "ltr") {
                   var cx = x;
                   for (var ci = 0; ci < segs[i].text.length; ci++) {
