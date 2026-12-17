@@ -358,6 +358,17 @@
     });
   }
 
+  /* Word -> PDF with a real text layer. It falls back to the image renderer if
+     anything in the new path fails, so a visitor never sees a dead end. */
+  function convertDocxRich(file) {
+    return loadScript("./docx-text.js?v=1").then(function () {
+      if (!window.DocxText) throw new Error("lib_failed");
+      return window.DocxText.toPdf(file);
+    }).catch(function () {
+      return convertOfficeLocal(file);
+    });
+  }
+
   function convertOfficeLocal(file) {
     return loadScript("./office.js?v=1").then(function () {
       if (!window.OfficePdf) throw new Error("conv_failed");
@@ -428,7 +439,9 @@
             // becomes a real conversion instead of a blank page or an error message.
             // PowerPoint keeps its old behaviour.
             var code = (e && e.message) || "";
-            var deck = /\.(pptx|ppt)$/.test((files[0].name || "").toLowerCase());
+            var nm3 = (files[0].name || "").toLowerCase();
+            var deck = /\.(pptx|ppt)$/.test(nm3);
+            if (!deck && /\.docx$/.test(nm3)) return convertDocxRich(files[0]);
             if (!deck) return convertOfficeLocal(files[0]);
             if (code === "service_not_configured" || code === "rate_limited") return convertOfficeLocal(files[0]);
             throw e;
