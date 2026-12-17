@@ -375,16 +375,6 @@
     });
   }
 
-  /* Arabic (and any non-Latin text) can only be inside a PDF that embeds a CID
-     font. A conversion that comes back with only WinAnsi fonts has dropped the
-     Arabic letters, so treat it as failed and let the browser do the work. */
-  function pdfKeepsNonLatin(blob) {
-    if (!blob || !blob.slice) return Promise.resolve(true);
-    return blob.slice(0, 500000).text().then(function (head) {
-      return /\/Identity-H|\/Type0/.test(head);
-    }).catch(function () { return true; });
-  }
-
   function convertOnServer(file) {
     var cfg = SERVER[slug];
     var fd = new FormData();
@@ -426,14 +416,8 @@
       if (mode === "server") {
         var nm = (files[0].name || "").toLowerCase();
         if (/\.(docx|xlsx|pptx)$/.test(nm) && SERVER[slug] && SERVER[slug].to === "pdf") {
-          job = convertOnServer(files[0]).then(function (outs) {
-            var blob = outs && outs[0] && outs[0].blob;
-            return pdfKeepsNonLatin(blob).then(function (ok) {
-              if (ok) return outs;
-              return convertOfficeLocal(files[0]);
-            });
-          }).catch(function (e) {
-            // Until the server has its key, keep the in-browser path rather than an error.
+          job = convertOnServer(files[0]).catch(function (e) {
+            // Until the server has its key, keep the old in-browser path rather than showing an error.
             if ((e && e.message) === "service_not_configured") return convertOfficeLocal(files[0]);
             throw e;
           });
