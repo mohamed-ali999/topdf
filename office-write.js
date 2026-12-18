@@ -1609,7 +1609,9 @@
       rows.forEach(function (cells, ri) {
         var filled = cells.filter(function (c) { return c && String(c).trim(); }).length;
         var nextTable = !!rowTable[ri + 1];
-        if (filled === 1 && nextTable && maxCol > 1) {
+        /* a line of ordinary text is one cell in the sheet: let it run across
+           the whole width so the sheet reads like the page it came from */
+        if (filled === 1 && maxCol > 1) {
           merges.push('<mergeCell ref="A' + (ri + 1) + ':' + colName(maxCol - 1) + (ri + 1) + '"/>');
         }
       });
