@@ -835,7 +835,10 @@
       live.forEach(function (o) { if (o.color) seen[o.color] = 1; });
       /* only worth it for a line built from a handful of runs: a line that
          arrives glyph by glyph already gets its text right elsewhere */
-      if (Object.keys(seen).length >= 2 && live.length <= 14) {
+      var avgLen = 0;
+      live.forEach(function (o) { avgLen += o.s.length; });
+      avgLen = live.length ? avgLen / live.length : 0;
+      if (Object.keys(seen).length >= 2 && live.length <= 14 && avgLen >= 1.6) {
         var ord = live.slice().sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
         /* a full stop is drawn as its own piece at the other end of the line;
            it belongs at the end of the text, not at the front */
