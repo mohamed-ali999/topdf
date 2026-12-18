@@ -619,6 +619,25 @@
       }
     }
 
+    /* a combining mark has no width of its own: it belongs to the letter whose
+       box it sits on, and placing it by coordinates puts the tanween after the
+       wrong letter ("صباًحا" instead of "صباحًا") */
+    (function attachMarks(list) {
+      var MARKCH = /^[\u064B-\u065F\u0670\u06D6-\u06ED]$/;
+      list.forEach(function (o) {
+        if (o.consumed || !o.s || !MARKCH.test(o.s.trim())) return;
+        var cx = (o.x + (o.x1 === undefined ? o.x : o.x1)) / 2, best = null, bd = 1e9;
+        list.forEach(function (b) {
+          if (b === o || b.consumed || !b.s || MARKCH.test(b.s.trim())) return;
+          var lo = Math.min(b.x, b.x1 === undefined ? b.x : b.x1) - 1;
+          var hi = Math.max(b.x, b.x1 === undefined ? b.x : b.x1) + 1;
+          var d = cx < lo ? lo - cx : (cx > hi ? cx - hi : 0);
+          if (d < bd) { bd = d; best = b; }
+        });
+        if (best && bd <= 4) { best.s = best.s + o.s.trim(); o.consumed = true; }
+      });
+    })(sorted);
+
     /* a full stop, a colon or a slash is often its own item sitting inside the
        span of the run it belongs to; put it back where it was drawn */
     mergeMarks(sorted, rtlLine);
@@ -717,6 +736,11 @@
        makes the text read letter by letter */
     out = out.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
     out = out.replace(/([^\s])\u2014/g, "$1 \u2014").replace(/\u2014([^\s])/g, "\u2014 $1");
+    /* the percent sign is drawn before the full stop in right-to-left text */
+    out = out.replace(/([0-9\u0660-\u0669])\.([\u066A%])/g, "$1$2.");
+    /* two readings joined by a slash ("١٤٥/٩٢") are drawn with the second one
+       first; put the pair back in the order it is read */
+    out = out.replace(/([0-9\u0660-\u0669]+)\s+([0-9\u0660-\u0669]+)\s*\//g, "$2/$1");
 
     /* a lam-alef ligature is stored as two pieces with a space between them.
        Join only where the alef ends the word or the lam starts one, so a real
