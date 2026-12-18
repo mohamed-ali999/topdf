@@ -86,7 +86,20 @@
           }
           if (rgb) cur = rgb.map(function (n) { return (n < 16 ? "0" : "") + n.toString(16); }).join("");
         } else if (fn === OPS.showText || fn === OPS.showSpacedText) {
-          out.push({ x: ctmNow[4], y: ctmNow[5], color: cur });
+          /* keep the drawn string too: it is what lets each text item find the
+             colour of the run it came from, instead of guessing by order */
+          var gs = args[0], str = "";
+          if (typeof gs === "string") str = gs;
+          else if (gs && gs.length) {
+            for (var gi = 0; gi < gs.length; gi++) {
+              var gl = gs[gi];
+              if (gl === null || gl === undefined) continue;
+              if (typeof gl === "string") str += gl;
+              else if (gl.unicode !== undefined) str += gl.unicode;
+              else if (gl.code !== undefined) str += String.fromCharCode(gl.code);
+            }
+          }
+          out.push({ x: ctmNow[4], y: ctmNow[5], color: cur, s: str });
         }
       }
       return out;
@@ -106,16 +119,31 @@
                 var tc = res[0], marks = res[1] || [];
                 var drawn = tc.items.filter(function (x) { return x.str && x.str.length; });
                 if (marks.length) {
-                  /* one colour record per drawn item, or a proportional walk
-                     when the counts differ (they usually do) */
-                  if (marks.length === drawn.length) {
-                    drawn.forEach(function (it, i) { if (marks[i] && marks[i].color) it.color = marks[i].color; });
-                  } else {
-                    drawn.forEach(function (it, i) {
-                      var m = marks[Math.round(i * (marks.length - 1) / Math.max(1, drawn.length - 1))];
-                      if (m && m.color) it.color = m.color;
-                    });
+                  /* follow the drawn strings: an item takes the colour of the
+                     run whose text it belongs to, which keeps red, blue and
+                     black apart even when the two lists differ in length */
+                  /* the drawn string comes back in visual order and in
+                     presentation forms, so compare the letters themselves
+                     rather than the order they are written in */
+                  function sig(t) {
+                    return String(t || "").normalize("NFKC").replace(/[\s\u200B-\u200F]/g, "")
+                      .split("").sort().join("");
                   }
+                  marks.forEach(function (m) { m.sig = sig(m.s); });
+                  var mp = 0, lastColor = null;
+                  drawn.forEach(function (it) {
+                    var target = sig(it.str);
+                    if (!target) { if (lastColor) it.color = lastColor; return; }
+                    for (var w = 0; w < 8 && mp + w < marks.length; w++) {
+                      var mk = marks[mp + w];
+                      if (!mk || !mk.sig) continue;
+                      if (mk.sig === target) {
+                        if (mk.color) { it.color = mk.color; lastColor = mk.color; }
+                        mp = mp + w + 1;
+                        return;
+                      }
+                    }
+                  });
                 }
                 pages.push(buildPage(tc.items, vp.width, res[2] || []));
               });
@@ -794,8 +822,41 @@
      so the run keeps the size, weight and colour it was drawn with. */
   function lineRuns(l, bodySize) {
     var text = l.text || "";
-    var items = (l.items || []).filter(function (o) { return o.s && o.s.length; });
+    /* a mark that was folded into its host item is not a separate piece of the
+       line: counting it made the pieces miss the text and the whole line
+       collapsed to one run, losing every colour inside it */
+    var items = (l.items || []).filter(function (o) { return o.s && o.s.length && !o.consumed; });
     function one() {
+      /* the pieces did not line up with the text, but the colours are still
+         known per item: keep them rather than painting the whole line with the
+         colour most of it happens to use */
+      var live = (l.items || []).filter(function (o) { return o.s && o.s.length && !o.consumed; });
+      var seen = {};
+      live.forEach(function (o) { if (o.color) seen[o.color] = 1; });
+      /* only worth it for a line built from a handful of runs: a line that
+         arrives glyph by glyph already gets its text right elsewhere */
+      if (Object.keys(seen).length >= 2 && live.length <= 14) {
+        var ord = live.slice().sort(function (a, b) { return rtl ? b.x - a.x : a.x - b.x; });
+        /* a full stop is drawn as its own piece at the other end of the line;
+           it belongs at the end of the text, not at the front */
+        var punct = [], body = [];
+        ord.forEach(function (o) {
+          if (/^[.,;:!?\u060C\u061B\u061F]+$/.test(o.s.trim())) punct.push(o); else body.push(o);
+        });
+        ord = body.concat(punct);
+        var runs = [], cur = null;
+        ord.forEach(function (o, oi) {
+          var size = Math.max(12, Math.min(96, Math.round((o.fs || bodySize || 11) * 2)));
+          var col = o.color || null;
+          var prev = oi ? ord[oi - 1] : null;
+          var gap = prev ? (rtl ? (prev.x - o.x1) : (o.x - prev.x1)) : 0;
+          var piece = o.s.normalize("NFKC");
+          if (prev && gap > 1.5 && !/\s$/.test(cur ? cur.t : "")) piece = " " + piece;
+          if (cur && cur.color === col && cur.bold === !!o.b && Math.abs(cur.size - size) <= 1) cur.t += piece;
+          else { cur = { t: piece, bold: !!o.b, italic: !!o.it, size: size, color: col }; runs.push(cur); }
+        });
+        if (runs.length >= 2) return runs;
+      }
       var st = lineStyle(l.items, 0, bodySize);
       return [{ t: text, bold: st.bold, italic: st.italic, size: st.size, color: st.color }];
     }
