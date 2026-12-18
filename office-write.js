@@ -317,6 +317,31 @@
        them does, so only mark lines when at least two dots land on lines */
     var hits = dotDistRef.filter(function (h) { return h.d <= 12; });
     if (hits.length >= 2) hits.forEach(function (h) { if (lines[h.line]) lines[h.line].bullet = true; });
+
+    /* a list is also recognisable by its shape: several lines in a row that
+       start further in than the body text of the page */
+    var edges = {}, best = 0, modeEdge = 0;
+    lines.forEach(function (l) {
+      var e = rightEdge(l);
+      if (e < -1e8) return;
+      var k = Math.round(e);
+      edges[k] = (edges[k] || 0) + 1;
+    });
+    Object.keys(edges).forEach(function (k) { if (edges[k] > best) { best = edges[k]; modeEdge = Number(k); } });
+    var run = [];
+    function closeRun() {
+      if (run.length >= 2) run.forEach(function (idx) { lines[idx].bullet = true; });
+      run = [];
+    }
+    lines.forEach(function (l, li) {
+      var e = rightEdge(l);
+      var ind = modeEdge - e;
+      if (ind >= 8 && ind <= 60 && !l.bullet) {
+        if (run.length && Math.abs(rightEdge(lines[run[run.length - 1]]) - e) > 3) closeRun();
+        run.push(li);
+      } else closeRun();
+    });
+    closeRun();
     return { width: pageWidth, bands: [], lines: lines };
   }
 
