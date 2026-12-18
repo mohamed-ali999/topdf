@@ -1743,8 +1743,8 @@
   }
 
   function renderPageImages(file) {
-    return Promise.all([pdfjs(), readBytes(file)]).then(function (r) {
-      var lib = r[0], bytes = r[1];
+    return Promise.all([pdfjs(), readBytes(file), extractImages(file, 60).catch(function () { return []; })]).then(function (r) {
+      var lib = r[0], bytes = r[1], pageImgs = r[2] || [];
       return lib.getDocument({ data: bytes }).promise.then(function (doc) {
         var total = Math.min(doc.numPages, 200);
         var out = [], chain = Promise.resolve();
@@ -1759,6 +1759,16 @@
               var ctx = canvas.getContext("2d");
               ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
               return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+                /* the page render drops some embedded pictures; draw the ones
+                   the PDF really carries back on top at their own place */
+                var mine = (pageImgs.filter(function (p) { return p.page === n; })[0] || {}).images || [];
+                mine.forEach(function (im) {
+                  try {
+                    var img2 = new Image();
+                    img2.src = im.dataUrl;
+                    ctx.drawImage(img2, im.x * scale, (base.height - (im.y + im.h)) * scale, im.w * scale, im.h * scale);
+                  } catch (e) {}
+                });
                 out.push({ data: canvas.toDataURL("image/jpeg", 0.86).split(",")[1], w: base.width, h: base.height });
               });
             });
