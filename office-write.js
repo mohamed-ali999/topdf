@@ -105,16 +105,17 @@
               return Promise.all([pg.getTextContent(), textColors(pg, lib).catch(function () { return []; }), pageDots(pg, vp, lib.OPS)]).then(function (res) {
                 var tc = res[0], marks = res[1] || [];
                 var drawn = tc.items.filter(function (x) { return x.str && x.str.length; });
-                if (marks.length === drawn.length) {
-                  /* one colour record per drawn item: same order */
-                  drawn.forEach(function (it, i) { if (marks[i] && marks[i].color) it.color = marks[i].color; });
-                } else if (marks.length) {
-                  /* the drawing order follows the reading order: walk both
-                     lists together so each item gets the colour it was drawn in */
-                  drawn.forEach(function (it, i) {
-                    var m = marks[Math.round(i * (marks.length - 1) / Math.max(1, drawn.length - 1))];
-                    if (m && m.color) it.color = m.color;
-                  });
+                if (marks.length) {
+                  /* one colour record per drawn item, or a proportional walk
+                     when the counts differ (they usually do) */
+                  if (marks.length === drawn.length) {
+                    drawn.forEach(function (it, i) { if (marks[i] && marks[i].color) it.color = marks[i].color; });
+                  } else {
+                    drawn.forEach(function (it, i) {
+                      var m = marks[Math.round(i * (marks.length - 1) / Math.max(1, drawn.length - 1))];
+                      if (m && m.color) it.color = m.color;
+                    });
+                  }
                 }
                 pages.push(buildPage(tc.items, vp.width, res[2] || []));
               });
@@ -189,7 +190,9 @@
       boxes.forEach(function (b) {
         var w = b.w / scale, h = b.h / scale;
         if (w >= 1.2 && w <= 9 && h >= 1.2 && h <= 9 && Math.abs(w - h) <= Math.max(w, h) * 0.45) {
-          dots.push({ w: w, h: h, x: b.cx / scale, yTop: vp.height - b.cy / scale, scale: scale });
+          /* keep the dot's y in the same space the text uses: the page is
+             measured from the bottom, not the top */
+          dots.push({ w: w, h: h, x: b.cx / scale, y: b.cy / scale, yTop: vp.height - b.cy / scale, scale: scale });
         }
       });
       return dots;
@@ -254,6 +257,7 @@
 
     var tables = findTables(rows, pageWidth, gutters);
     var lines = [];
+    var dotDistRef = [];
     rows.forEach(function (r, idx) {
       var text = lineText(r.items).replace(/\s+/g, " ").trim();
       if (!text.length) return;
@@ -266,6 +270,14 @@
          real "•" the reader will see */
       var BULONE = /^[\u2022\u25CF\u25AA\u00B7\u25E6\uF0B7\uF0A7\uF0D8\uF0FC]$/;
       var bulletItem = (r.items || []).some(function (o) { return BULONE.test(String(o.s || "").trim()); });
+      if (!bulletItem && dots && dots.length) {
+        var bestD = 1e9;
+        for (var di = 0; di < dots.length; di++) {
+          var dd = Math.abs(dots[di].y - r.y);
+          if (dd < bestD) bestD = dd;
+        }
+        dotDistRef.push({ line: lines.length, d: bestD });
+      }
       lines.push({
         text: text,
         cells: edges ? cellsFor(r.items, edges) : null,
@@ -273,6 +285,10 @@
         bullet: bulletItem
       });
     });
+    /* a single dot proves nothing about which line it belongs to; a run of
+       them does, so only mark lines when at least two dots land on lines */
+    var hits = dotDistRef.filter(function (h) { return h.d <= 12; });
+    if (hits.length >= 2) hits.forEach(function (h) { if (lines[h.line]) lines[h.line].bullet = true; });
     return { width: pageWidth, bands: [], lines: lines };
   }
 
