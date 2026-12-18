@@ -1778,9 +1778,11 @@
       /* slide size follows the first page; anything that is not roughly A4
          portrait becomes a 16:9 slide with the page fitted inside */
       var pw = pages[0].w, ph = pages[0].h;
-      var portraitA4 = Math.abs((ph / pw) - 1.414) < 0.16;
-      var SW = portraitA4 ? Math.round(pw * EMU) : 12192000;
-      var SH = portraitA4 ? Math.round(ph * EMU) : 6858000;
+      /* the slide takes the page's own size, whatever its shape: a 16:9 slide
+         with the page fitted inside leaves bars on both sides and the deck no
+         longer matches the document it came from */
+      var SW = pw > 40 ? Math.round(pw * EMU) : 12192000;
+      var SH = ph > 40 ? Math.round(ph * EMU) : 6858000;
 
       var zip = new JSZip();
       zip.file("[Content_Types].xml", CT_PPTX_HEAD + slideOverrides(n) + '</Types>');
