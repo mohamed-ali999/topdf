@@ -1323,14 +1323,22 @@
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
-    '<borders count="1"><border/></borders>' +
+    '<borders count="2"><border/>' +
+    '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right>' +
+    '<top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="3">' +
+    '<cellXfs count="6">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
     '<alignment horizontal="right" wrapText="1" vertical="top" readingOrder="2"/></xf>' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">' +
     '<alignment horizontal="left" wrapText="1" vertical="top" readingOrder="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1">' +
+    '<alignment horizontal="right" wrapText="1" vertical="center" readingOrder="2"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1">' +
+    '<alignment horizontal="left" wrapText="1" vertical="center" readingOrder="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1">' +
+    '<alignment horizontal="right" vertical="center"/></xf>' +
     '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
@@ -1498,7 +1506,7 @@
         return pg.lines.some(function (l) { return l.text.replace(/\s+/g, "").length; });
       }), JSZip = r[1];
       if (!pages.length) return Promise.reject(new Error("empty_file"));
-      var rows = [], maxCol = 1;
+      var rows = [], maxCol = 1, rowTable = [], colPts = [];
       var allText = pages.map(function (pg) {
         return pg.lines.map(function (l) { return l.text; }).join(" ");
       }).join(" ");
@@ -1506,14 +1514,23 @@
       var latinCount = (allText.match(/[A-Za-z]/g) || []).length;
       var rtlPage = arabicCount > latinCount;
       pages.forEach(function (pg, i) {
-        if (pages.length > 1) rows.push(["صفحة " + (i + 1)]);
+        /* no page-number row: the sheet mirrors the page, it does not label it */
         var cols = pageColumns(pg.lines);
+        /* the column boundaries the PDF draws give the real column widths,
+           which is what makes the sheet look like the original */
+        for (var cw = 0; cw < cols.length; cw++) {
+          var right = cw + 1 < cols.length ? cols[cw + 1] : (pg.width - 40);
+          var span = Math.abs(right - cols[cw]);
+          if (span > 6) colPts.push(span);
+        }
         pg.lines.forEach(function (l) {
           var cells = cols.length >= 2 ? rowFromItems(l, cols, rtlPage) : null;
+          var fromTable = !!cells;
           if (!cells) {
             var filled = 0;
             if (l.cells) l.cells.forEach(function (c) { if (c && c.t) filled++; });
             if (l.cells && filled >= 2) {
+              fromTable = true;
               var mapped = l.cells.map(function (c) { return c ? c.t : ""; });
               var real = mapped.filter(Boolean).every(cellLike);
               if (real) {
@@ -1528,6 +1545,7 @@
           }
           if (cells.length > maxCol) maxCol = cells.length;
           rows.push(cells);
+          rowTable.push(fromTable);
         });
       });
 
@@ -1575,14 +1593,38 @@
       });
       var rtlSheet = arabicChars > latinChars;
 
+      /* when the page told us how wide each column really is, use that: an
+         Excel width unit is about 5.25 points of the printed page */
+      if (colPts.length >= widths.length) {
+        for (var wq = 0; wq < widths.length; wq++) {
+          var pt = colPts[wq] || 60;
+          widths[wq] = Math.max(8, Math.min(60, Math.round(pt / 5.25)));
+        }
+      }
       var colsXml = widths.map(function (w, i) {
         return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
       }).join("");
 
+      var merges = [];
+      rows.forEach(function (cells, ri) {
+        var filled = cells.filter(function (c) { return c && String(c).trim(); }).length;
+        var nextTable = !!rowTable[ri + 1];
+        if (filled === 1 && nextTable && maxCol > 1) {
+          merges.push('<mergeCell ref="A' + (ri + 1) + ':' + colName(maxCol - 1) + (ri + 1) + '"/>');
+        }
+      });
       var rowsXml = rows.map(function (cells, ri) {
+        var inTable = !!rowTable[ri];
         var cs = cells.map(function (c, ci) {
           if (!c) return "";
-          var st = ARABIC_LETTER_RE.test(c) ? "1" : "2";
+          var arabic = ARABIC_LETTER_RE.test(c);
+          var digits = String(c).replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+            .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+          var num = /^-?[0-9]+(\.[0-9]+)?$/.test(digits.replace(/\s+/g, ""));
+          if (num && inTable) {
+            return '<c r="' + colName(ci) + (ri + 1) + '" s="5"><v>' + digits.replace(/\s+/g, "") + '</v></c>';
+          }
+          var st = arabic ? (inTable ? "3" : "1") : (inTable ? "4" : "2");
           return '<c r="' + colName(ci) + (ri + 1) + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + esc(markNumbers(c)) + '</t></is></c>';
         }).join("");
         var lines = 1;
@@ -1602,7 +1644,9 @@
         '<sheetViews><sheetView' + (rtlSheet ? ' rightToLeft="1"' : '') + ' workbookViewId="0"/></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="18"/>' +
         '<cols>' + colsXml + '</cols>' +
-        '<sheetData>' + rowsXml + '</sheetData></worksheet>';
+        '<sheetData>' + rowsXml + '</sheetData>' +
+        (merges.length ? '<mergeCells count="' + merges.length + '">' + merges.join("") + '</mergeCells>' : '') +
+        '</worksheet>';
       var zip = new JSZip();
       zip.file("[Content_Types].xml", CONTENT_TYPES_XLSX);
       zip.file("_rels/.rels", RELS_XLSX);
